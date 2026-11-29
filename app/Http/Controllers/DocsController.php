@@ -49,6 +49,7 @@ class DocsController extends Controller
                 'PrivacyController@export' => ['X-Reauth-Proof' => '<export-proof>'],
                 'PrivacyController@deleteAccount' => ['X-Reauth-Proof' => '<delete-account-proof>'],
                 'BillingController@checkout' => ['Idempotency-Key' => '<unique-purchase-key>'],
+                'BillingController@changePlan' => ['Idempotency-Key' => '<unique-plan-change-key>'],
                 'PromotionController@submit' => ['Idempotency-Key' => '<unique-promotion-operation-key>'],
                 'AnnouncementController@send' => ['Idempotency-Key' => '<unique-broadcast-key>'],
                 'BillingController@webhook' => ['Stripe-Signature' => '<signature-over-exact-raw-body>'],

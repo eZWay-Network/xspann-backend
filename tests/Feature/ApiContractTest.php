@@ -244,6 +244,10 @@ class ApiContractTest extends TestCase
         $this->assertSame(['artist_id', 'artist_name', 'video'], array_keys($highlights['response']['data']['releases'][0]));
         $this->assertSame(['artist_user_id', 'artist_name', 'playlist'], array_keys($highlights['response']['data']['playlists'][0]));
         $this->assertSame('<unique-purchase-key>', $entries['billingcontroller-checkout']['headers']['Idempotency-Key']);
+        $this->assertSame('<unique-plan-change-key>', $entries['billingcontroller-changeplan']['headers']['Idempotency-Key']);
+        $changeParameters = array_column($entries['billingcontroller-changeplan']['parameters'], null, 'name');
+        $this->assertSame('header', $changeParameters['Idempotency-Key']['in']);
+        $this->assertTrue($changeParameters['Idempotency-Key']['required']);
         $reportParameters = array_column($entries['reportcontroller-store']['parameters'], null, 'name');
         foreach (\App\Services\Moderation::TARGETS as $field => $type) {
             $this->assertSame('body', $reportParameters[$field]['in']);
