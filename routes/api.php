@@ -61,6 +61,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/me/billing/invoices', [BillingController::class, 'invoices']);
         Route::get('/billing/checkouts/{reference}', [BillingController::class, 'checkoutStatus'])->middleware('throttle:60');
         Route::post('/billing/subscription/cancel', [BillingController::class, 'cancel'])->middleware('throttle:10');
+        Route::post('/billing/subscription/cancel-plan-change', [BillingController::class, 'cancelPlanChange'])->middleware('throttle:10');
         Route::post('/auth/reauthenticate', [AccountController::class, 'reauthenticate'])->middleware('throttle:5');
         Route::post('/me/policy-acceptances', [AccountController::class, 'acceptPolicies'])->middleware('throttle:10');
         Route::post('/me/deletion-requests', [PrivacyController::class, 'deleteAccount'])->middleware('throttle:5');
@@ -146,6 +147,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/me/entitlements', [BillingController::class, 'entitlements']);
         Route::post('/billing/checkout', [BillingController::class, 'checkout'])->middleware('throttle:10');
         Route::post('/billing/subscription/resume', [BillingController::class, 'resume'])->middleware('throttle:10');
+        Route::post('/billing/subscription/change-plan', [BillingController::class, 'changePlan'])->middleware('throttle:10');
         Route::get('/me/artist/releases', [ReleaseController::class, 'index']);
         Route::get('/me/artist/releases/{video}', [ReleaseController::class, 'show']);
         Route::patch('/me/artist/releases/{video}', [ReleaseController::class, 'update'])->middleware('throttle:30');

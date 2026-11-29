@@ -3,10 +3,11 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Billing\ChangePlanRequest;
 use App\Http\Resources\BillingInvoiceResource;
 use App\Models\{Artist, ArtistPlaylist};
 use App\Services\ArtistCapabilities;
-use App\Services\Billing\{Billing, Checkouts, SubscriptionActions, Webhooks};
+use App\Services\Billing\{Billing, Checkouts, Offers, PlanChanges, SubscriptionActions, Webhooks};
 use Spark\Facades\DB;
 use Spark\Http\{Request, Response};
 use Spark\Http\Resources\JsonResource;
@@ -20,13 +21,15 @@ class BillingController extends Controller
             $plans[] = [
                 'code' => $code, 'name' => $plan['name'], 'amount' => $plan['amount'], 'currency' => 'usd', 'interval' => 'month',
                 'offer_version' => config('billing.offer_version'), 'limits' => config('artists.plans.' . $code),
+                'rank' => $plan['rank'],
                 'checkout_enabled' => (bool) $plan['price_id'] && (config('billing.environment') === 'test' || config('billing.live_sales_enabled')),
             ];
         }
 
         return json(['data' => ['offers' => $plans, 'environment' => config('billing.environment'), 'live_sales_enabled' => (bool) config('billing.live_sales_enabled'),
             'disclosures' => ['Monthly renewal; taxes may apply.', 'Cancel renewal at any time; verified paid access lasts through the paid period.',
-                'Plan changes require the previous subscription and paid period to end.', 'EPK, TV, Spotlight and operator pilot placements are not subscription entitlements.',
+                'Paid upgrades are prorated and require payment; downgrades take effect at renewal. Upgrade boost credits are prorated.',
+                'Upgrades with a prorated charge below USD 0.50 must wait until renewal.', 'EPK, TV, Spotlight and operator pilot placements are not subscription entitlements.',
                 'Test mode is for integration testing. Live sales remain disabled until all paid benefits are available.']]]);
     }
 
@@ -51,7 +54,7 @@ class BillingController extends Controller
     public function checkout(Request $request, Checkouts $checkouts): Response
     {
         $input = ReleaseController::input($request, [
-            'plan_code' => ['required', 'string', ['in' => ['artist_starter', 'artist_pro']]],
+            'plan_code' => ['required', 'string', ['in' => Offers::codes()]],
             'offer_version' => ['required', 'string', 'max:40'],
         ]);
         $key = $request->header('Idempotency-Key', '');
@@ -66,6 +69,18 @@ class BillingController extends Controller
         abort_unless((bool) $attempt, 404, 'Checkout not found.');
         // Polling is local and remains available during provider outages. Workers reconcile state.
         return json(['data' => Checkouts::data($attempt)]);
+    }
+
+    public function changePlan(ChangePlanRequest $request, PlanChanges $changes): Response
+    {
+        return json(['data' => $changes->change($request->user('id'), $request->validated()->toArray(), $request->header('Idempotency-Key'))]);
+    }
+
+    public function cancelPlanChange(Request $request, PlanChanges $changes): Response
+    {
+        ReleaseController::input($request, []);
+
+        return json(['data' => $changes->cancel($request->user('id'))]);
     }
 
     public function portal(Request $request, SubscriptionActions $actions): Response

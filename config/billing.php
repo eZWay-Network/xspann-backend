@@ -18,11 +18,13 @@ return [
     'webhook_retention_days' => 30,
     'plans' => [
         'artist_starter' => [
+            'rank' => 10,
             'name' => 'Artist Starter',
             'amount' => 499, // $4.99
             'price_id' => env('STRIPE_STARTER_PRICE_ID')
         ],
         'artist_pro' => [
+            'rank' => 20,
             'name' => 'Artist Pro',
             'amount' => 1999, // $19.99
             'price_id' => env('STRIPE_PRO_PRICE_ID')

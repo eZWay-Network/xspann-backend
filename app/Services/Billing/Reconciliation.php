@@ -16,7 +16,7 @@ class Reconciliation
     {
     }
 
-    public function checkout(object $attempt, ?array $remote = null, bool $validateOffer = true): ?object
+    public function checkout(object $attempt, ?array $remote = null, bool $validateOffer = true, ?int $maxPages = null): ?object
     {
         $attempt = $this->freshAttempt($attempt);
         if (!$remote && !$attempt->session_id) {
@@ -61,10 +61,10 @@ class Reconciliation
 
         $subscription = $this->provider->retrieveSubscription($remote['subscription']);
 
-        return $this->subscription($attempt, $subscription, $validateOffer);
+        return $this->subscription($attempt, $subscription, $validateOffer, $maxPages);
     }
 
-    public function subscription(object $attempt, array $remote, bool $validateOffer = true): object
+    public function subscription(object $attempt, array $remote, bool $validateOffer = true, ?int $maxPages = null): object
     {
         $attempt = $this->freshAttempt($attempt);
         Billing::assertEnvironment($remote);
@@ -72,6 +72,12 @@ class Reconciliation
         $customer = DB::table('billing_customers')->where('id', $attempt->customer_id)->first();
         $catalog = DB::table('billing_catalog')->where('id', $attempt->catalog_id)->first();
         $items = $remote['items']['data'] ?? [];
+        $existing = Billing::table('subscriptions')->where('subscription_id', $remote['id'] ?? '')->first();
+        if ($existing) {
+            abort_unless($existing->checkout_id === $attempt->id, 409, 'Subscription belongs to another purchase.');
+            app(PlanChanges::class)->reconcile($existing, $remote, $validateOffer, $maxPages);
+            $catalog = PlanChanges::catalogAt($existing, time());
+        }
 
         abort_unless(
             ($remote['customer'] ?? null) === $customer->customer_id
@@ -104,7 +110,7 @@ class Reconciliation
             'Subscription is not owned by this Checkout.'
         );
 
-        return DB::transaction(function () use ($attempt, $remote): object {
+        return DB::transaction(function () use ($attempt, $remote, $catalog, $items): object {
             if ($attempt->user_id) {
                 \App\Models\User::increment('id', 0, where: ['id' => $attempt->user_id]);
             }
@@ -127,6 +133,9 @@ class Reconciliation
                 'reconciled_at' => Billing::timestamp(),
                 'updated_at' => Billing::timestamp(),
             ];
+            if (($items[0]['price']['id'] ?? null) === $catalog->price_id) {
+                $data['catalog_id'] = $catalog->id;
+            }
 
             if (!$owner || $owner->status === 'deleting') {
                 $data['deletion_requested_at'] = $existing?->deletion_requested_at ?? Billing::timestamp();
@@ -189,22 +198,47 @@ class Reconciliation
         Billing::assertEnvironment($invoice);
 
         $customer = DB::table('billing_customers')->where('id', $subscription->customer_id)->first();
-        $catalog = DB::table('billing_catalog')->where('id', $subscription->catalog_id)->first();
         $lines = $invoice['lines']['data'] ?? [];
+        $change = null;
+        $scheduledRenewal = null;
+        if (($invoice['billing_reason'] ?? null) === 'subscription_update') {
+            $change = Billing::table('plan_changes')->where('subscription_id', $subscription->id)->where('invoice_id', $invoiceId)->first();
+            if (!$change && is_int($lines[0]['period']['start'] ?? null)) {
+                $scheduledRenewal = Billing::table('plan_changes')->where('subscription_id', $subscription->id)
+                    ->where('direction', 'downgrade')->where('status', 'applied')
+                    ->where('effective_at', Billing::timestamp($lines[0]['period']['start']))->first();
+            }
+            abort_unless(($change && app(PlanChanges::class)->matchesUpgrade($change, $invoice)) || $scheduledRenewal !== null,
+                409, 'Invoice does not match an authorized plan change.');
+        }
+        if ($change) {
+            $catalog = DB::table('billing_catalog')->where('id', $change->to_catalog_id)->first();
+            $start = strtotime($change->effective_at . ' UTC');
+            $end = strtotime($change->period_end . ' UTC');
+            $amount = array_sum(array_column($lines, 'amount'));
+        } else {
+            $start = $lines[0]['period']['start'] ?? null;
+            $end = $lines[0]['period']['end'] ?? null;
+            $period = DB::table('billing_paid_periods as p')->join('billing_invoices as i', 'i.id', '=', 'p.invoice_id')
+                ->where('i.invoice_id', $invoiceId)->where('i.subscription_id', $subscription->id)->select('p.catalog_id')->first();
+            $catalog = $period?->catalog_id ? DB::table('billing_catalog')->where('id', $period->catalog_id)->first()
+                : PlanChanges::catalogAt($subscription, ($invoice['billing_reason'] ?? null) === 'subscription_create' ? 0 : (is_int($start) ? $start : 0));
+            $amount = $catalog->amount;
+        }
 
         abort_unless(
             ($invoice['id'] ?? null) === $invoiceId
             && ($invoice['subscription'] ?? null) === $subscription->subscription_id
             && ($invoice['customer'] ?? null) === $customer->customer_id
             && ($invoice['currency'] ?? null) === $catalog->currency
-            && count($lines) === 1 && empty($invoice['lines']['has_more'])
-            && ($lines[0]['type'] ?? null) === 'subscription'
-            && ($lines[0]['subscription'] ?? null) === $subscription->subscription_id
-            && ($lines[0]['price']['id'] ?? null) === $catalog->price_id
-            && ($lines[0]['quantity'] ?? null) === 1 && empty($lines[0]['proration'])
-            && ($lines[0]['amount'] ?? null) === $catalog->amount
+            && ($change || (count($lines) === 1 && empty($invoice['lines']['has_more'])
+                && ($lines[0]['type'] ?? null) === 'subscription'
+                && ($lines[0]['subscription'] ?? null) === $subscription->subscription_id
+                && ($lines[0]['price']['id'] ?? null) === $catalog->price_id
+                && ($lines[0]['quantity'] ?? null) === 1 && empty($lines[0]['proration'])
+                && ($lines[0]['amount'] ?? null) === $catalog->amount))
             && empty($invoice['discounts']) && empty($invoice['total_discount_amounts'])
-            && in_array($invoice['billing_reason'] ?? null, ['subscription_create', 'subscription_cycle'], true)
+            && ($change || $scheduledRenewal || in_array($invoice['billing_reason'] ?? null, ['subscription_create', 'subscription_cycle'], true))
             && is_int($invoice['amount_paid'] ?? null) && $invoice['amount_paid'] >= 0
             && is_int($invoice['amount_due'] ?? null) && $invoice['amount_due'] >= 0
             && is_int($invoice['created'] ?? null),
@@ -212,8 +246,6 @@ class Reconciliation
             'Invoice does not match the subscription.'
         );
 
-        $start = $lines[0]['period']['start'] ?? null;
-        $end = $lines[0]['period']['end'] ?? null;
         abort_unless(
             is_int($start) && is_int($end) && $start > 0 && $end > $start
             && $end - $start <= 32 * 86400,
@@ -226,7 +258,7 @@ class Reconciliation
             abort_unless(
                 ($invoice['paid'] ?? false) && empty($invoice['paid_out_of_band'])
                 && ($invoice['amount_remaining'] ?? null) === 0
-                && $invoice['amount_paid'] >= $catalog->amount
+                && $invoice['amount_paid'] >= $amount
                 && $invoice['amount_paid'] === $invoice['amount_due']
                 && is_int($invoice['status_transitions']['paid_at'] ?? null),
                 409,
@@ -236,7 +268,7 @@ class Reconciliation
 
         $charge = null;
         $adjustments = [];
-        if ($paid) {
+        if ($paid && $invoice['amount_paid'] > 0) {
             $charge = app(Adjustments::class)->settlement($invoice, $customer->customer_id);
             foreach (['refund', 'dispute'] as $kind) {
                 $adjustments[$kind] = $this->chargeAdjustments($kind, $charge['id'], $maxPages);
@@ -253,7 +285,7 @@ class Reconciliation
         }
 
         // Settlement, revocations and promotion holds become visible together.
-        DB::transaction(function () use ($subscription, $invoice, $catalog, $start, $end, $paid, $charge, $adjustments): void {
+        DB::transaction(function () use ($subscription, $invoice, $catalog, $change, $start, $end, $paid, $charge, $adjustments): void {
             if ($subscription->user_id) {
                 \App\Models\User::increment('id', 0, where: ['id' => $subscription->user_id]);
             }
@@ -281,27 +313,39 @@ class Reconciliation
             );
 
             if ($paid) {
-                $existing = DB::table('billing_paid_periods')->where('subscription_id', $subscription->id)
-                    ->where('starts_at', Billing::timestamp($start))->where('ends_at', Billing::timestamp($end))->first();
+                abort_if($change && !in_array($change->status, ['processing', 'applied'], true), 409, 'Wait for the paid upgrade to be applied by the provider.');
+                $existing = DB::table('billing_paid_periods')->where('invoice_id', $record->id)->first();
+                $conflict = $change ? null : DB::table('billing_paid_periods')->where('subscription_id', $subscription->id)
+                    ->whereNull('parent_period_id')->where('starts_at', Billing::timestamp($start))->where('ends_at', Billing::timestamp($end))->first();
 
                 abort_if(
-                    $existing && $existing->invoice_id !== $record->id,
+                    $conflict && $conflict->invoice_id !== $record->id,
                     409,
                     'This service period is already recorded against another invoice.'
                 );
 
+                $base = $change ? DB::table('billing_paid_periods')->where('id', $change->base_period_id)->first() : null;
+                abort_if($change && (!$base || $base->subscription_id !== $subscription->id || $base->ends_at !== Billing::timestamp($end)), 409, 'Upgrade has no matching base paid period.');
                 // Replay never clears a refund or dispute hold, or issues another monthly grant.
                 DB::table('billing_paid_periods')->upsert([
                     'subscription_id' => $subscription->id,
                     'invoice_id' => $record->id,
+                    'catalog_id' => $catalog->id,
+                    'parent_period_id' => $base?->id,
+                    'cycle_start' => $change?->cycle_start ?? Billing::timestamp($start),
                     'starts_at' => Billing::timestamp($start),
                     'ends_at' => Billing::timestamp($end),
-                    'boost_credit_cents' => $catalog->plan_code === 'artist_pro' ? 500 : 0,
+                    'revoked_at' => $base?->revoked_at,
+                    'boost_credit_cents' => $base?->revoked_at ? 0 : ($change?->boost_credit_cents
+                        ?? (int) config('artists.plans.' . $catalog->plan_code . '.monthly_boost_credit_cents', 0)),
                     'created_at' => Billing::timestamp(),
                     'updated_at' => Billing::timestamp(),
                 ], ['invoice_id'], ['invoice_id']);
                 if ($subscription->user_id && !$existing) {
                     \App\Services\Realtime::record($subscription->user_id, 'entitlements.updated', $subscription->user_id, 0);
+                }
+                if ($change && in_array($change->status, ['processing', 'applied'], true)) {
+                    PlanChanges::settled($change);
                 }
                 foreach ($adjustments as $kind => $objects) {
                     foreach ($objects as $object) {
@@ -360,7 +404,7 @@ class Reconciliation
     {
         $attempt = $this->freshAttempt($attempt);
         if ($attempt->session_id) {
-            return $this->checkout($attempt, validateOffer: $validateOffer);
+            return $this->checkout($attempt, validateOffer: $validateOffer, maxPages: $maxPages);
         }
         $customer = DB::table('billing_customers')->where('id', $attempt->customer_id)->first();
         if (!$customer->customer_id && $customer->request_started_at) {
@@ -381,7 +425,7 @@ class Reconciliation
             abort_unless(is_array($page['data'] ?? null), 503, 'Invalid Checkout recovery response.');
             foreach ($page['data'] as $session) {
                 if (($session['client_reference_id'] ?? null) === $attempt->reference) {
-                    return $this->checkout($attempt, $this->provider->retrieveCheckout($session['id']), $validateOffer);
+                    return $this->checkout($attempt, $this->provider->retrieveCheckout($session['id']), $validateOffer, $maxPages);
                 }
             }
             $next = $page['data'] ? end($page['data'])['id'] : null;

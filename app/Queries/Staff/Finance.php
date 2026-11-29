@@ -45,7 +45,7 @@ final class Finance
         // Match Billing::access: choose the last-ending unrevoked current period per active owner.
         return DB::table('billing_paid_periods as p')
             ->join('billing_subscriptions as s', 's.id', '=', 'p.subscription_id')
-            ->join('billing_catalog as c', 'c.id', '=', 's.catalog_id')
+            ->join('billing_catalog as c')->whereRaw('c.id = COALESCE(p.catalog_id, s.catalog_id)')
             ->join('users as u', 'u.id', '=', 's.user_id')
             ->where('s.environment', config('billing.environment'))->where('u.status', 'active')->whereNull('s.deletion_requested_at')
             ->whereNull('p.revoked_at')->where('p.starts_at', '<=', Billing::timestamp())->where('p.ends_at', '>', Billing::timestamp())

@@ -287,11 +287,28 @@ trait ReleaseUpgrades
         $runner->up(['force' => true]);
         $this->assertDatabaseHas('videos', ['id' => $video, 'processing_state' => 'ready', 'publication_state' => 'published', 'publication_intent' => 'immediate', 'publish_at' => null]);
 
-        // Insert a pre-communication billing history using the normal HTTP/provider boundary.
+        // Seed the old Checkout shape: current API code requires the complete forward schema.
         $this->billingSetup();
         $this->asUser($owner);
-        $attempt = $this->checkout(key: 'baseline-upgrade-checkout');
-        $invoice = $this->stripe->complete($attempt->session_id);
+        $catalog = \App\Services\Billing\Offers::catalog($this->stripe, 'artist_pro', config('billing.offer_version'));
+        $remoteCustomer = $this->stripe->request('POST', '/customers', ['metadata' => ['xpn_customer' => 'baseline-customer']]);
+        $customer = query('billing_customers')->insert([
+            'user_id' => $owner->id, 'provider' => 'stripe', 'environment' => 'test',
+            'reference' => 'baseline-customer', 'customer_id' => $remoteCustomer['id'],
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $remoteCheckout = $this->stripe->request('POST', '/checkout/sessions', [
+            'customer' => $remoteCustomer['id'], 'client_reference_id' => 'baseline-checkout',
+            'metadata' => ['xpn_checkout' => 'baseline-checkout'],
+            'line_items' => [['price' => $catalog->price_id, 'quantity' => 1]],
+        ]);
+        query('billing_checkouts')->insert([
+            'user_id' => $owner->id, 'customer_id' => $customer, 'catalog_id' => $catalog->id,
+            'provider' => 'stripe', 'environment' => 'test', 'reference' => 'baseline-checkout',
+            'idempotency_hash' => hash('sha256', 'baseline-upgrade-checkout'), 'request_hash' => hash('sha256', 'baseline-offer'),
+            'active_key' => (string) $owner->id, 'session_id' => $remoteCheckout['id'], 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $invoice = $this->stripe->complete($remoteCheckout['id']);
         // Step 3 code now emits outbox hints, so reconcile after Step 4's forward schema arrives.
         foreach (array_slice($paths, $releaseStep + 1) as $path) {
             copy($path, $directory . '/' . basename($path));

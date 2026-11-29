@@ -12,21 +12,20 @@ class Credits
     {
         $periods = DB::table('billing_paid_periods as p')
             ->join('billing_subscriptions as s', 's.id', '=', 'p.subscription_id')
-            ->join('billing_catalog as c', 'c.id', '=', 's.catalog_id')
             ->select(['p.*'])->where('s.user_id', $user)->where('s.environment', config('billing.environment'))
-            ->where('c.plan_code', 'artist_pro')->orderBy('p.id')->get();
+            ->orderBy('p.id')->get();
 
         foreach ($periods as $period) {
             $credit = Promotion::table('credits')->where('period_id', $period->id)->first();
-            if (!$credit && !$period->revoked_at && (int) $period->boost_credit_cents === 500 && $period->starts_at <= Billing::timestamp()) {
+            if (!$credit && !$period->revoked_at && (int) $period->boost_credit_cents > 0 && $period->starts_at <= Billing::timestamp()) {
                 $id = DB::table('promotion_credits')->insert([
                     'user_id' => $user,
                     'period_id' => $period->id,
                     'environment' => config('billing.environment'),
-                    'amount_cents' => 500,
+                    'amount_cents' => (int) $period->boost_credit_cents,
                     'created_at' => Billing::timestamp(),
                 ]);
-                self::entry($id, null, "grant:$id", 'grant', 500, 0, 0);
+                self::entry($id, null, "grant:$id", 'grant', (int) $period->boost_credit_cents, 0, 0);
                 $credit = Promotion::table('credits')->where('id', $id)->first();
             }
             if ($credit && $period->revoked_at) {

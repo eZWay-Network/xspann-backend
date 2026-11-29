@@ -11,8 +11,8 @@ class Webhooks
 {
     public const EVENTS = [
         'Checkout' => ['checkout.session.completed', 'checkout.session.expired'],
-        'Invoices' => ['invoice.paid', 'invoice.payment_failed', 'invoice.payment_action_required'],
-        'Subscriptions' => ['customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted'],
+        'Invoices' => ['invoice.paid', 'invoice.payment_failed', 'invoice.payment_action_required', 'invoice.voided'],
+        'Subscriptions' => ['customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted', 'customer.subscription.pending_update_applied', 'customer.subscription.pending_update_expired'],
         'Refunds' => ['refund.created', 'refund.updated', 'refund.failed', 'charge.refund.updated', 'charge.refunded'],
         'Disputes' => ['charge.dispute.created', 'charge.dispute.updated', 'charge.dispute.closed'],
     ];
@@ -139,7 +139,7 @@ class Webhooks
         return Billing::locked($attempt->user_id ?? -$attempt->customer_id, function () use ($attempt, $id, $checkoutEvent, $invoiceEvent, $subscriptionEvent, $refundEvent, $disputeEvent, $type, $remote, $maxPages): bool {
             // Retrieve again after locking: old event snapshots are never an ordering authority.
             $subscription = $checkoutEvent
-                ? $this->reconciliation->checkout($attempt, $this->provider->retrieveCheckout($id), validateOffer: false)
+                ? $this->reconciliation->checkout($attempt, $this->provider->retrieveCheckout($id), validateOffer: false, maxPages: $maxPages)
                 : $this->reconciliation->recoverCheckout($attempt, validateOffer: false, maxPages: $maxPages);
 
             if (!$subscription) {
@@ -152,6 +152,8 @@ class Webhooks
             $owner = $subscription->user_id ? \App\Models\User::find($subscription->user_id) : null;
             if ($subscription->deletion_requested_at || !$owner || $owner->status === 'deleting') {
                 app(SubscriptionActions::class)->stopForDeletion($subscription);
+            } elseif ($subscription->cancel_at_period_end || in_array($subscription->status, ['canceled', 'incomplete_expired'], true)) {
+                app(PlanChanges::class)->cancelPending($subscription, true, $maxPages);
             }
 
             if ($invoiceEvent) {

@@ -20,6 +20,11 @@ class SubscriptionActions
 
             $subscription = Billing::subscription($userId);
             abort_unless((bool) $subscription, 404, 'Subscription not found.');
+            if ($cancel) {
+                app(PlanChanges::class)->cancelPending($subscription, true);
+            } else {
+                abort_if(PlanChanges::pending($subscription->id) !== null, 409, 'Resolve the pending plan change before resuming renewal.');
+            }
 
             $attempt = DB::table('billing_checkouts')->where('id', $subscription->checkout_id)->first();
             $subscription = $this->reconciliation->recoverCheckout($attempt, validateOffer: !$cancel);
@@ -121,6 +126,7 @@ class SubscriptionActions
     /** Called under the billing account lock; provider deletion is retryable. */
     public function stopForDeletion(object $subscription): void
     {
+        app(PlanChanges::class)->cancelPending($subscription, true);
         DB::table('billing_subscriptions')
             ->where('id', $subscription->id)
             ->update(['deletion_requested_at' => Billing::timestamp()]);

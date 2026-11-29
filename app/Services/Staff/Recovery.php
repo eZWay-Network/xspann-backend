@@ -4,7 +4,7 @@ namespace App\Services\Staff;
 
 use App\Models\{Audio, User, Video};
 use App\Services\{Announcements, AudioRetry, Realtime, Releases, VideoRetry};
-use App\Services\Billing\{Billing, PaymentProvider, Reconciliation, SubscriptionActions, Webhooks};
+use App\Services\Billing\{Billing, PaymentProvider, PlanChanges, Reconciliation, SubscriptionActions, Webhooks};
 use Spark\Facades\{Cache, DB};
 
 /** Only these domain targets can be recovered. No commands or serialized jobs enter this boundary. */
@@ -85,6 +85,8 @@ final class Recovery
                     $owner = $subscription->user_id ? \App\Models\User::find($subscription->user_id) : null;
                     if ($subscription->deletion_requested_at || !$owner || $owner->status === 'deleting') {
                         app(SubscriptionActions::class)->stopForDeletion($subscription);
+                    } else {
+                        app(PlanChanges::class)->recover($subscription, maxPages: 10);
                     }
                     $service->invoices($subscription, maxPages: 10);
 

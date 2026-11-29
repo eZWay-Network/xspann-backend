@@ -61,6 +61,8 @@ class ApiContractTest extends TestCase
         'POST /api/v1/billing/portal',
         'POST /api/v1/billing/subscription/cancel',
         'POST /api/v1/billing/subscription/resume',
+        'POST /api/v1/billing/subscription/change-plan',
+        'POST /api/v1/billing/subscription/cancel-plan-change',
         'GET /api/v1/me/artist/releases',
         'GET /api/v1/me/artist/releases/{video}',
         'PATCH /api/v1/me/artist/releases/{video}',
@@ -235,7 +237,7 @@ class ApiContractTest extends TestCase
         sort($expected);
         sort($operations);
         $this->assertSame($expected, $operations);
-        $this->assertSame(162, count($entries));
+        $this->assertSame(count(self::ROUTES), count($entries));
         $highlights = $entries['artistcontroller-highlights'];
         $this->assertFalse($highlights['auth']);
         $this->assertSame([], $highlights['parameters']);

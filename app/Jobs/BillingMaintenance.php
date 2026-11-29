@@ -2,7 +2,7 @@
 
 namespace App\Jobs;
 
-use App\Services\Billing\{Billing, PaymentProvider, Reconciliation, SubscriptionActions, Webhooks};
+use App\Services\Billing\{Billing, PaymentProvider, PlanChanges, Reconciliation, SubscriptionActions, Webhooks};
 use Spark\Facades\{DB, Log};
 use Spark\Queue\Contracts\JobInterface;
 use Spark\Queue\Dispatchable;
@@ -32,6 +32,7 @@ class BillingMaintenance implements JobInterface
         foreach (Billing::table('checkouts')->where(function ($query): void {
             $query->where('status', 'pending')->orWhereIn('id', Billing::table('subscriptions')->select('checkout_id')
                 ->where(fn($query) => $query->whereNotNull('active_key')
+                    ->orWhereIn('id', Billing::table('plan_changes')->select('subscription_id')->whereNotNull('active_key'))
                     ->orWhereIn('id', DB::table('billing_paid_periods')->select('subscription_id')
                         ->where(fn($query) => $query->where('ends_at', '>', Billing::timestamp())->orWhere('boost_credit_cents', '>', 0)))));
         })->whereNotNull('user_id')->where('updated_at', '<', Billing::timestamp(time() - 300))
@@ -45,6 +46,8 @@ class BillingMaintenance implements JobInterface
                         $owner = $subscription->user_id ? \App\Models\User::find($subscription->user_id) : null;
                         if ($subscription->deletion_requested_at || !$owner || $owner->status === 'deleting') {
                             app(SubscriptionActions::class)->stopForDeletion($subscription);
+                        } else {
+                            app(PlanChanges::class)->recover($subscription);
                         }
                     }
                 });

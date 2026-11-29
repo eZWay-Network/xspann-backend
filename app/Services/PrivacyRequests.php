@@ -324,6 +324,13 @@ class PrivacyRequests
         $data['subscription'] = \App\Services\Billing\Billing::subscriptionData($user->id);
         $data['billing_invoices'] = DB::table('billing_invoices')->select(['invoice_id', 'status', 'amount_paid', 'amount_due', 'currency', 'issued_at'])
             ->whereIn('subscription_id', DB::table('billing_subscriptions')->select('id')->where('user_id', $user->id))->get()->toArray();
+        $data['billing_plan_changes'] = DB::table('billing_plan_changes as changes')
+            ->join('billing_catalog as original', 'original.id', '=', 'changes.from_catalog_id')
+            ->join('billing_catalog as target', 'target.id', '=', 'changes.to_catalog_id')
+            ->select(['changes.reference', 'changes.environment', 'changes.direction', 'changes.status', 'changes.cancel_requested',
+                'original.plan_code as from_plan', 'target.plan_code as to_plan', 'target.offer_version',
+                'changes.effective_at', 'changes.created_at'])
+            ->where('changes.user_id', $user->id)->orderBy('changes.id')->get()->toArray();
 
         $notifications = Notification::select(['id', 'type', 'data', 'read_at', 'created_at'])->where('user_id', $user->id)->get();
         SocialNotifications::redact($notifications->all(), $user);

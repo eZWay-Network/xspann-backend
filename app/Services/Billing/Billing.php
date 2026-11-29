@@ -34,9 +34,9 @@ class Billing
     {
         return DB::table('billing_paid_periods as p')
             ->join('billing_subscriptions as s', 's.id', '=', 'p.subscription_id')
-            ->join('billing_catalog as c', 'c.id', '=', 's.catalog_id')
+            ->join('billing_catalog as c')->whereRaw('c.id = COALESCE(p.catalog_id, s.catalog_id)')
             ->join('users as u', 'u.id', '=', 's.user_id')
-            ->select(['c.plan_code', 'p.ends_at', 'p.id', 's.id as subscription_id'])
+            ->select(['c.plan_code', 'p.starts_at', 'p.cycle_start', 'p.ends_at', 'p.id', 's.id as subscription_id'])
             ->where('s.user_id', $userId)->where('s.environment', config('billing.environment'))
             ->where('u.status', 'active')->whereNull('s.deletion_requested_at')
             ->whereNull('p.revoked_at')->where('p.starts_at', '<=', self::timestamp())
@@ -62,6 +62,7 @@ class Billing
             'cancel_at_period_end' => (bool) ($subscription?->cancel_at_period_end ?? false),
             'period_end' => self::date($subscription?->period_end),
             'renewal_pending' => (bool) $subscription?->renewal_operation,
+            'plan_change' => PlanChanges::data($subscription),
         ];
     }
 

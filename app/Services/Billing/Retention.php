@@ -26,6 +26,9 @@ class Retention
                     }
 
                     $ids = DB::table('billing_subscriptions')->where('customer_id', $customer->id)->pluck('id');
+                    if ($ids && DB::table('billing_plan_changes')->whereIn('subscription_id', $ids)->whereNotNull('active_key')->exists()) {
+                        return;
+                    }
                     $invoices = $ids ? DB::table('billing_invoices')->whereIn('subscription_id', $ids)->pluck('id') : [];
                     if (
                         $invoices && DB::table('billing_adjustments')->whereIn('invoice_id', $invoices)
@@ -50,6 +53,7 @@ class Retention
 
                     if ($invoices) {
                         DB::table('billing_adjustments')->whereIn('invoice_id', $invoices)->delete();
+                        DB::table('billing_plan_changes')->whereIn('subscription_id', $ids)->delete();
                         DB::table('billing_paid_periods')->whereIn('invoice_id', $invoices)->delete();
                         DB::table('billing_invoices')->whereIn('id', $invoices)->delete();
                     }

@@ -172,4 +172,26 @@ class ArtistConcurrencyTest extends TestCase
         $this->assertDatabaseCount('billing_customers', 1);
     }
 
+    public function testConcurrentPaidPlanChangesCreateOnlyOneUpgrade(): void
+    {
+        $this->billingSetup();
+        $owner = $this->makeUser();
+        $this->makeArtist($owner);
+        $this->asUser($owner);
+        $attempt = $this->checkout('artist_starter');
+        $invoice = $this->stripe->complete($attempt->session_id);
+        $this->event('invoice.paid', $invoice);
+        $file = $this->storagePath . '/stripe-state.json';
+        file_put_contents($file, json_encode(['objects' => $this->stripe->objects, 'keys' => $this->stripe->keys], JSON_THROW_ON_ERROR));
+        $this->app->mergeConfig(['testing' => ['fake_stripe' => true, 'stripe_state' => $file]]);
+        $token = $this->token($owner);
+        $input = ['plan_code' => 'artist_pro', 'offer_version' => config('billing.offer_version')];
+        $results = $this->contend('POST', '/billing/subscription/change-plan', [$input, $input], [$token, $token]);
+        $statuses = array_column($results, 'status');
+        sort($statuses);
+        $this->assertSame([200, 409], $statuses, json_encode($results));
+        $this->assertDatabaseCount('billing_plan_changes', 1);
+        $this->assertDatabaseCount('billing_paid_periods', 2);
+        $this->assertSame('artist_pro', \App\Services\Billing\Billing::access($owner->id)->plan_code);
+    }
 }

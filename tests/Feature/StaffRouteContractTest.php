@@ -23,6 +23,8 @@ class StaffRouteContractTest extends TestCase
         $expected[] = 'PATCH /api/v1/conversations/{conversation}/messages/{message}';
         $expected[] = 'DELETE /api/v1/conversations/{conversation}/messages/{message}';
         $expected[] = 'GET /api/v1/artist-highlights';
+        $expected[] = 'POST /api/v1/billing/subscription/change-plan';
+        $expected[] = 'POST /api/v1/billing/subscription/cancel-plan-change';
         sort($actual);
         sort($expected);
         $this->assertSame(157, count($fixture['customer_routes']));

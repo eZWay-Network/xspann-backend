@@ -103,12 +103,19 @@ final class BillingRecords
             $fields[] = ['label' => 'Effective account plan', 'value' => $access?->plan_code ?? 'free'];
             $fields[] = ['label' => 'Account paid through', 'value' => Billing::date($access?->ends_at)];
             $fields[] = ['label' => 'Provider subscription', 'value' => $row->subscription_id];
+            $change = \App\Services\Billing\PlanChanges::data($row);
+            if ($change) {
+                $fields[] = ['label' => 'Plan change', 'value' => $change['status']];
+                $fields[] = ['label' => 'Target plan', 'value' => $change['target_plan']];
+                $fields[] = ['label' => 'Change effective at', 'value' => $change['effective_at']];
+            }
         }
         if ($module === 'invoices') {
             $links[] = ['label' => 'All invoice adjustments', 'url' => (string) route('staff.billing.adjustments.index')->withQuery(['invoice_id' => $id])];
             $period = DB::table('billing_paid_periods')->where('invoice_id', $id)->first();
             if ($period) {
                 $fields = [...$fields, ...Records::fields($period, ['starts_at', 'ends_at', 'revoked_at', 'promotion_hold'], 'UTC')];
+                $fields[] = ['label' => 'Paid plan', 'value' => Billing::table('catalog')->where('id', $period->catalog_id)->value('plan_code')];
             }
             foreach (Billing::table('adjustments')->select(['id', 'kind'])->where('invoice_id', $id)->orderBy('id')->limit(50)->get() as $adjustment) {
                 $links[] = ['label' => ucfirst($adjustment->kind) . ' #' . $adjustment->id,

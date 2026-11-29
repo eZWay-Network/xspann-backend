@@ -65,7 +65,7 @@ class Artist extends Model
     {
         $plan = \Spark\Facades\DB::table('billing_paid_periods as bp')
             ->join('billing_subscriptions as bs', 'bs.id', '=', 'bp.subscription_id')
-            ->join('billing_catalog as bc', 'bc.id', '=', 'bs.catalog_id')
+            ->join('billing_catalog as bc')->whereRaw('bc.id = COALESCE(bp.catalog_id, bs.catalog_id)')
             ->select('bc.plan_code')->whereColumn('bs.user_id', 'artists.user_id')
             ->where('bs.environment', config('billing.environment'))->whereNull('bs.deletion_requested_at')
             ->whereNull('bp.revoked_at')->where('bp.starts_at', '<=', \App\Services\Billing\Billing::timestamp())

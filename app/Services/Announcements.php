@@ -158,11 +158,14 @@ class Announcements
             abort_unless($row->status === 'draft' && (int) $row->version === $version, 409, 'Announcement has changed or was already accepted.');
             abort_unless(self::eligibleContent($row), 422, 'Announcement content is not eligible.');
             $period = Billing::access($owner->id);
-            abort_unless($period && $period->plan_code === 'artist_pro', 403, 'A paid Pro service period is required.');
+            abort_unless((bool) $period, 403, 'A paid service period is required.');
             $limits = app(ArtistCapabilities::class)->forUser($owner->id);
             $recipients = self::audience($artist->id)->limit($limits['announcement_recipients'] + 1)->get();
             abort_if(count($recipients) > $limits['announcement_recipients'], 422, 'Audience exceeds the announcement recipient limit.');
-            abort_if(DB::table('announcements')->where('paid_period_id', $period->id)->whereNotNull('accepted_at')->count() >= $limits['fan_announcements'], 429, 'Announcement quota exhausted for this paid period.');
+            $cycle = DB::table('billing_paid_periods')->select('id')->where('subscription_id', $period->subscription_id)
+                ->where(fn($query) => $query->where('cycle_start', $period->cycle_start ?? $period->starts_at)
+                    ->orWhere(fn($query) => $query->whereNull('cycle_start')->where('starts_at', $period->cycle_start ?? $period->starts_at)));
+            abort_if(DB::table('announcements')->whereIn('paid_period_id', $cycle)->whereNotNull('accepted_at')->count() >= $limits['fan_announcements'], 429, 'Announcement quota exhausted for this billing cycle.');
             DB::table('announcements')->where('id', $id)->update([
                 'status' => 'queued',
                 'version' => $version + 1,
@@ -249,9 +252,13 @@ class Announcements
                 $consent = self::audience($row->artist_id)->where('s.user_id', $delivery->user_id)->first();
                 // Expiry, refund or a new period cannot keep an old campaign running.
                 $period = Billing::access($row->user_id);
+                $original = DB::table('billing_paid_periods')->where('id', $row->paid_period_id)->first();
                 if (!$consent || (int) $consent->revision !== (int) $delivery->consent_revision
                     || (int) $consent->updates_revision !== (int) $delivery->updates_revision
-                    || !self::eligibleContent($row) || !$period || (int) $period->id !== (int) $row->paid_period_id || $period->plan_code !== 'artist_pro') {
+                    || !self::eligibleContent($row) || !$period || !$original || $original->revoked_at
+                    || $period->subscription_id !== $original->subscription_id
+                    || ($period->cycle_start ?? $period->starts_at) !== ($original->cycle_start ?? $original->starts_at)
+                    || !app(ArtistCapabilities::class)->forUser($row->user_id)['fan_announcements']) {
                     DB::table('announcement_deliveries')->where('id', $deliveryId)->update(['status' => 'suppressed']);
                     return;
                 }

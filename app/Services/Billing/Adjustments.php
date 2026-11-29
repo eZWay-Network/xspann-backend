@@ -137,6 +137,21 @@ class Adjustments
         if ($period && $revoke && !$period->revoked_at) {
             \App\Services\Promotions\Invalidations::record('period', $period->id);
         }
+        if ($period && $revoke) {
+            $parents = [$period->id];
+            while ($parents) {
+                $children = DB::table('billing_paid_periods')->whereIn('parent_period_id', $parents)->get();
+                $parents = [];
+                foreach ($children as $child) {
+                    $parents[] = $child->id;
+                    DB::table('billing_paid_periods')->where('id', $child->id)
+                        ->update(['revoked_at' => $child->revoked_at ?? Billing::timestamp(), 'boost_credit_cents' => 0]);
+                    if (!$child->revoked_at) {
+                        \App\Services\Promotions\Invalidations::record('period', $child->id);
+                    }
+                }
+            }
+        }
         $owner = DB::table('billing_subscriptions')->where('id', $invoice->subscription_id)->value('user_id');
         if ($owner) {
             if ($hold && $period && !$period->promotion_hold) {
