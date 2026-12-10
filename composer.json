@@ -15,7 +15,7 @@
     "require": {
         "php": ">=8.2",
         "tinymvc/tinycore": "^4.3",
-        "phpmailer/phpmailer": "^6.9",
+        "phpmailer/phpmailer": "^7.5",
         "voku/portable-ascii": "^2.0",
         "tinymvc/relay": "^1.0",
         "tinymvc/inertia-php": "^2.1"
