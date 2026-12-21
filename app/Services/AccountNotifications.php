@@ -40,7 +40,7 @@ class AccountNotifications
                 "<a href=\"$url\">Reset Password</a> <br/><br/>or open the link in your browser. <br><small>$url</small>"
                 . "<br/><br/>If you did not request a password reset, please ignore this email.";
 
-            SendAccountEmail::dispatch($user->id, 'Reset your password', $body);
+            SendAccountEmail::dispatch($user->id, 'Reset your password', $body, 'reset');
         });
     }
 
@@ -59,7 +59,7 @@ class AccountNotifications
             . "<a href=\"$url\">Click here to verify your email address</a><br/><br/>or open the link in your browser."
             . "<br><small>$url</small><br/><br/>Thank you for joining us!";
 
-        SendAccountEmail::dispatch($user->id, 'Verify your email address', $body);
+        SendAccountEmail::dispatch($user->id, 'Verify your email address', $body, 'verify');
     }
 
     public function validVerification(Request $request): bool

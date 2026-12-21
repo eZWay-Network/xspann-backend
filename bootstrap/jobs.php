@@ -5,6 +5,7 @@ use Spark\Queue\Queue;
 /** withQueue's list registers on default; named recurring jobs need explicit pushOnce queues. */
 return static function (Queue $queue): void {
     foreach ([
+        ['email', job(\App\Jobs\DeliverPromotionalEmail::class)->repeatEveryMinutes(1)],
         ['staff', job(\App\Jobs\StaffMaintenance::class)->repeatEveryMinutes(1)],
         ['promotions', job(\App\Jobs\PromotionMaintenance::class)->repeatEveryMinutes(1)],
         ['promotions', job(\App\Jobs\CheckPromotionSurface::class)->repeatEveryMinutes(1)],

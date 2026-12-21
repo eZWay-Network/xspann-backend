@@ -30,6 +30,7 @@ function projectNavigation(groups: NavigationGroup[]) {
         icon: link.icon,
         path: link.path!,
         pathname: pathOf(link.path!),
+        placement: group.placement,
         parentKey: item.key,
         parent:
           group.placement === "settings"
@@ -40,7 +41,10 @@ function projectNavigation(groups: NavigationGroup[]) {
   );
   return {
     menu,
-    menuLinks,
+    menuLinks: menuLinks.filter(
+      (link, index) =>
+        menuLinks.findIndex((other) => other.key === link.key) === index,
+    ),
     sections: menu.filter((group) => group.placement === "settings"),
   };
 }
@@ -65,7 +69,10 @@ export function useApp() {
   const section = sections.find((group) =>
     group.items.some((item) => item.key === activePage?.key),
   );
-  const activeMenuKey = section ? "staff.settings" : activePage?.parentKey;
+  const activeMenuKey =
+    activePage?.placement === "settings"
+      ? "staff.settings"
+      : activePage?.parentKey;
   const formatDateTime = (value: string, seconds = false) => {
     const instant = new Date(value);
     const displayed = new Intl.DateTimeFormat(props.preferences.locale, {

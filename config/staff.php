@@ -47,6 +47,7 @@ $abilities = [
     'staff.view',
     'staff.manage',
     'settings.view',
+    'email.manage',
     'settings.manage',
     'taxonomy.manage',
     'exports.create',

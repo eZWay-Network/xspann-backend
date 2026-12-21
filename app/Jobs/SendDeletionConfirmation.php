@@ -37,7 +37,8 @@ class SendDeletionConfirmation implements JobInterface
                 (new SendAccountEmail(
                     $user->id,
                     'Confirm your XPN Social account deletion',
-                    "Only if you requested deletion, open <a href=\"$url\">this confirmation link</a> within one hour. You will confirm deletion on that page. Otherwise ignore this email."
+                    "Only if you requested deletion, open <a href=\"$url\">this confirmation link</a> within one hour. You will confirm deletion on that page. Otherwise ignore this email. <br><small>$url</small>",
+                    'deletion'
                 ))->handle();
             } catch (\Throwable $exception) {
                 query('account_action_tokens')->where('token_hash', hash('sha256', $token))->delete();

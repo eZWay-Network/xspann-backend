@@ -29,6 +29,7 @@ class CommunicationController extends Controller
     public function updatePreferences(Request $request): Response
     {
         $rules = array_fill_keys(array_keys(Communications::DEFAULTS), ['sometimes', 'boolean']);
+        $rules['promotional_email_enabled'] = ['sometimes', 'boolean'];
         $input = Communications::input($request, $rules, array_keys($rules));
 
         return $this->privateJson(['data' => Communications::updatePreferences($request->user('id'), $input)]);

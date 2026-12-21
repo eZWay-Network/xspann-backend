@@ -55,7 +55,7 @@ class Communications
             $result[$key] = $row ? (bool) $row->$key : $default;
         }
 
-        return [...$result, 'updates_revision' => (int) ($row?->updates_revision ?? 1)];
+        return [...$result, 'promotional_email_enabled' => DB::table('email_subscriptions')->where('user_id', $id)->exists(), 'updates_revision' => (int) ($row?->updates_revision ?? 1)];
     }
 
     public static function updatePreferences(int $id, array $input): array
@@ -67,7 +67,12 @@ class Communications
                 $after['updates_revision']++;
                 self::consentHistory($id, null, 'global_artist_updates', $after['artist_updates_enabled'], $after['updates_revision']);
             }
-            DB::table('communication_preferences')->upsert(['user_id' => $id, ...$after], ['user_id'], array_keys($after));
+            if (array_key_exists('promotional_email_enabled', $input)) {
+                \App\Services\Email\Campaigns::subscribe($id, $input['promotional_email_enabled']);
+            }
+            $stored = $after;
+            unset($stored['promotional_email_enabled']);
+            DB::table('communication_preferences')->upsert(['user_id' => $id, ...$stored], ['user_id'], array_keys($stored));
 
             return $after;
         });

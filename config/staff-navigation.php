@@ -9,6 +9,7 @@ return [
             ['title' => 'Dashboard', 'route' => 'staff.dashboard', 'icon' => 'dashboard', 'ability' => 'dashboard.view'],
             ['title' => 'Analytics', 'route' => 'staff.analytics', 'icon' => 'activity', 'ability' => 'dashboard.view'],
             ['title' => 'Attention', 'route' => 'staff.attention', 'icon' => 'bell', 'ability' => 'dashboard.view'],
+            ['title' => 'Email Template', 'route' => 'staff.settings.email', 'icon' => 'mail', 'ability' => 'email.manage'],
         ]
     ],
     [
@@ -144,6 +145,7 @@ return [
             ['title' => 'Catalog & capabilities', 'route' => 'staff.settings.catalog', 'icon' => 'settings', 'ability' => 'settings.view'],
             ['title' => 'Policies & retention', 'route' => 'staff.settings.policies', 'icon' => 'settings', 'ability' => 'settings.view'],
             ['title' => 'Genres & taxonomy', 'route' => 'staff.settings.taxonomy', 'icon' => 'settings', 'ability' => 'settings.view'],
+            ['title' => 'Email studio', 'route' => 'staff.settings.email', 'icon' => 'bell', 'ability' => 'email.manage'],
             ['title' => 'Integrations', 'route' => 'staff.settings.integrations', 'icon' => 'settings', 'ability' => 'settings.view'],
         ],
     ],

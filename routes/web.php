@@ -470,3 +470,16 @@ Route::post('/reset-password', [RecoveryController::class, 'store'])
 Route::get('/settings/preferences', [ProfileController::class, 'preferencesPage'])
     ->middleware(['staff.web', 'staff.inertia'])
     ->name('staff.preferences');
+
+Route::get('/settings/email', [\App\Http\Controllers\Staff\Settings\EmailController::class, 'index'])
+    ->middleware(['staff.web', 'staff.can:email.manage', 'staff.inertia'])->name('staff.settings.email');
+foreach (['templates/{slug}' => 'template', 'delivery' => 'transport', 'campaigns' => 'campaign'] as $path => $method) {
+    Route::post('/settings/email/' . $path, [\App\Http\Controllers\Staff\Settings\EmailController::class, $method])
+        ->middleware(['staff.web', 'staff.can:email.manage', 'staff.inertia', 'throttle:30,1,staff-actions'])
+        ->name('staff.settings.email.' . $method);
+}
+Route::post('/settings/email/test', [\App\Http\Controllers\Staff\Settings\EmailController::class, 'testMail'])
+    ->middleware(['staff.web', 'staff.can:email.manage', 'staff.inertia', 'throttle:5,1,staff-email-test'])
+    ->name('staff.settings.email.test');
+Route::get('/email/unsubscribe/{token}', [\App\Http\Controllers\EmailSubscriptionController::class, 'confirm']);
+Route::post('/email/unsubscribe/{token}', [\App\Http\Controllers\EmailSubscriptionController::class, 'remove']);

@@ -10,6 +10,7 @@ export type StaffRole =
 export type IconName =
   | "dashboard"
   | "bell"
+  | "mail"
   | "settings"
   | "user"
   | "users"

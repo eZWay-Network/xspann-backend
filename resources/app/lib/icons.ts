@@ -1,5 +1,6 @@
 import {
   LayoutDashboard,
+  Mail,
   Bell,
   Settings2,
   UserRound,
@@ -17,6 +18,7 @@ import type { LucideIcon } from "lucide-react";
 export const icons: Record<IconName, LucideIcon> = {
   dashboard: LayoutDashboard,
   bell: Bell,
+  mail: Mail,
   settings: Settings2,
   user: UserRound,
   users: UsersRound,

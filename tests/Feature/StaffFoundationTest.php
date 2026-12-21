@@ -153,7 +153,12 @@ class StaffFoundationTest extends TestCase
             $groups = $response->json('props.navigation');
             $sections = array_values(array_filter($groups, fn($group) => $group['placement'] === 'settings'));
             $this->assertSame($role === 'super_admin' ? ['account', 'workspace', 'team'] : ['account'], array_column($sections, 'key'));
-            $this->assertSame($role === 'super_admin' ? 10 : 3, count(array_merge(...array_column($sections, 'items'))));
+            $settingsItems = array_merge(...array_column($sections, 'items'));
+            $this->assertSame($role === 'super_admin' ? 11 : 3, count($settingsItems));
+            $this->assertSame($role === 'super_admin', in_array('staff.settings.email', array_column($settingsItems, 'key'), true));
+            $mainGroups = array_filter($groups, fn($group) => $group['placement'] === 'main');
+            $sidebarItems = array_merge(...array_column($mainGroups, 'items'));
+            $this->assertSame($role === 'super_admin', in_array('Email Template', array_column($sidebarItems, 'title'), true));
             foreach ($sections as $section) {
                 foreach ($section['items'] as $destination) {
                     $this->page(parse_url($destination['path'], PHP_URL_PATH))->assertOk();

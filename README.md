@@ -27,6 +27,18 @@ php spark queue:work --sleep=1
 
 The frontend's `NEXT_PUBLIC_API_URL` must point to `APP_URL/api/v1`. Its service files handle the returned bearer token, `data`, `meta`, and validation errors. Its image configuration allows `/uploads/**` on that API origin; add the S3 storage origin to `images.remotePatterns` for signed media, or the CDN origin for public media. Registration now requires email verification before login; the frontend must show the verification message instead of treating registration as an authenticated session.
 
+## Email studio
+
+Super admins can open **Email Template** in the main sidebar or **Settings → Email studio** (`/settings/email`) to edit account email templates, create promotional templates, preview messages, and configure the sender and SMTP connection. Delivery uses the environment settings until an admin saves an override. Apply the forward migration with `php spark migrate` and build the staff assets with `npm run build`.
+
+The default worker sends account emails. Supervise an additional worker for promotional campaigns:
+
+```sh
+php spark queue:work --queue=email --sleep=1
+```
+
+A customer can use the authenticated `PATCH /api/v1/me/communication-preferences` endpoint with `{"promotional_email_enabled":true}` to subscribe, or `false` to withdraw. The default is off. Campaigns snapshot the saved template and its eligible subscribers, check each subscription again before delivery, and include a confirmation link for unsubscribing. Set `APP_URL` to the public backend origin for these links. The campaign history shows delivery counts. An interrupted delivery with an uncertain result is marked unconfirmed to prevent an automatic duplicate.
+
 ## Staff implementation — Step 3
 
 Community, content, moderation, promotions and privacy now use root-level browser routes in `routes/web.php`, with cookie authentication, fresh MFA, CSRF and per-action permissions. Reports support independent staff intake, triage, encrypted notes, explicit audited evidence and appeal review. Promotion tools reuse the existing credit, consent and proof rules. Privacy retries create durable, actor-authorized operations on the `staff` queue.

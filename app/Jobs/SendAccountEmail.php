@@ -3,10 +3,9 @@
 namespace App\Jobs;
 
 use App\Models\User;
-use Spark\Facades\Mail;
+use App\Services\Email\Templates;
 use Spark\Queue\Contracts\JobInterface;
 use Spark\Queue\Dispatchable;
-use RuntimeException;
 
 class SendAccountEmail implements JobInterface
 {
@@ -16,25 +15,23 @@ class SendAccountEmail implements JobInterface
 
     public array $backoff = [30, 120];
 
-    public function __construct(public int $userId, public string $subject, public string $body)
+    public ?string $templateKey = null;
+
+    public function __construct(public int $userId, public string $subject, public string $body, ?string $templateKey = null)
     {
+        $this->templateKey = $templateKey;
     }
 
     public function handle(): void
     {
         $user = User::find($this->userId);
 
-        if (
-            $user && !Mail::to($user->email, $user->name)
-                ->subject($this->subject)
-                ->view('mails.account', [
-                    'body' => $this->body,
-                    'subject' => $this->subject,
-                    'user' => $user,
-                ])
-                ->send()
-        ) {
-            throw new RuntimeException('Account email could not be delivered.');
+        if (!$user) {
+            return;
         }
+        $template = $this->templateKey ? query('email_templates')->where('slug', $this->templateKey)->first() : null;
+        Templates::send($user, $template ?? (object) [
+            'subject' => $this->subject, 'html_body' => '{{message}}', 'text_body' => '{{message}}',
+        ], $this->body);
     }
 }
