@@ -27,6 +27,7 @@
             <option value="all">All endpoints</option>
             <option value="public">Public / optional token</option>
             <option value="protected">Bearer token required</option>
+            <option value="staff">Staff session required</option>
         </select>
         <nav>
             <p class="nav-heading">GET STARTED</p>
@@ -111,7 +112,8 @@ Content-Type: application/json</pre>
                     <p>Paths below include <code>/api/v1</code>. Send <code>Accept: application/json</code>. Use JSON
                         bodies unless an endpoint specifies multipart. For browser FormData, let the browser set
                         Content-Type and its boundary. Bodyless endpoints require no payload.</p>
-                    <p>API routes use bearer authentication and do not require a CSRF token or cookie credentials.
+                    <p>Protected customer routes use bearer authentication. Staff actions require a same-origin
+                        staff session cookie and <code>X-CSRF-TOKEN</code>.
                         Cross-origin clients must use an origin allowed by the server’s CORS configuration.</p>
                 </div>
                 <div>
@@ -251,12 +253,12 @@ Content-Type: application/json</pre>
                 <h2 class="group-title">{{ $group }} <span>{{ count($entries) }}</span></h2>
                 @foreach ($entries as $endpoint)
                     <details class="endpoint" id="{{ $endpoint['id'] }}"
-                        data-auth="{{ $endpoint['auth'] ? 'protected' : 'public' }}"
+                        data-auth="{{ $endpoint['access'] === 'staff_session' ? 'staff' : ($endpoint['auth'] ? 'protected' : 'public') }}"
                         data-search="{{ strtolower($group . ' ' . $endpoint['title'] . ' ' . $endpoint['method'] . ' ' . $endpoint['uri'] . ' ' . $endpoint['description']) }}">
                         <summary><span
                                 class="verb verb-{{ strtolower($endpoint['method']) }}">{{ $endpoint['method'] }}</span><code>{{ $endpoint['uri'] }}</code><span
                                 class="endpoint-title">{{ $endpoint['title'] }}</span><span class="access-icon"
-                                title="{{ $endpoint['auth'] ? 'Bearer token required' : 'Public, optional token' }}">{{ $endpoint['auth'] ? 'TOKEN' : 'PUBLIC' }}</span><span
+                                title="{{ $endpoint['access'] === 'staff_session' ? 'Staff session required' : ($endpoint['auth'] ? 'Bearer token required' : 'Public, optional token') }}">{{ $endpoint['access'] === 'staff_session' ? 'STAFF' : ($endpoint['auth'] ? 'TOKEN' : 'PUBLIC') }}</span><span
                                 class="chevron" aria-hidden="true">⌄</span></summary>
                         <div class="endpoint-body">
                             <div class="endpoint-description">
@@ -264,7 +266,7 @@ Content-Type: application/json</pre>
                                     aria-label="Link to {{ $endpoint['title'] }}">#</a>
                                 <p>{{ $endpoint['description'] }}</p>
                                 <div class="endpoint-badges">
-                                    <span>{{ $endpoint['auth'] ? 'Bearer token required' : 'Public · optional bearer token' }}</span><span>{{ $endpoint['contentType'] ?? 'No request body' }}</span>
+                                    <span>{{ $endpoint['access'] === 'staff_session' ? 'Staff session and CSRF required' : ($endpoint['auth'] ? 'Bearer token required' : 'Public · optional bearer token') }}</span><span>{{ $endpoint['contentType'] ?? 'No request body' }}</span>
                                     @if ($endpoint['rate'])
                                         <span>{{ $endpoint['rate'] }} requests / minute / IP</span>
                                     @endif
@@ -319,7 +321,10 @@ Content-Type: application/json</pre>
                                                 data-copy-target="request-{{ $endpoint['id'] }}">Copy</button></div>
                                         <pre id="request-{{ $endpoint['id'] }}">{{ $endpoint['method'] }} {{ $endpoint['uri'] }}
 Accept: application/json
-@if ($endpoint['auth'])
+@if ($endpoint['access'] === 'staff_session')
+Cookie: &lt;staff-session-cookie&gt;
+X-CSRF-TOKEN: &lt;staff-session-csrf-token&gt;
+@elseif ($endpoint['auth'])
 Authorization: Bearer &lt;access-token&gt;
 @endif
 @if ($endpoint['example'])

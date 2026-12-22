@@ -116,6 +116,7 @@ function getStatusConfig(status: string, listUrl: string) {
       "reviewing",
       "open",
       "pending",
+      "deleting",
       "action_required",
       "in_review",
       "trialing",

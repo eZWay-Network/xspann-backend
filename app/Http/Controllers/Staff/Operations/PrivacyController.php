@@ -17,30 +17,74 @@ final class PrivacyController
     {
         $choices = ['kind' => ['export', 'deletion'], 'status' => ['pending', 'processing', 'failed', 'ready', 'completed', 'expired']];
         $filters = ListFilters::read($request, $choices);
-        $query = DB::table('privacy_requests')->select(self::COLUMNS);
+        $query = DB::table('privacy_requests')->select([...self::COLUMNS, 'user_id']);
+        $canViewUsers = Context::from($request)->can('users.view');
         foreach (['kind', 'status'] as $key) {
             if (!empty($filters[$key])) {
                 $query->where($key, $filters[$key]);
             }
         }
         if ($filters['q'] !== '') {
-            $query->where('reference', $filters['q']);
+            $query->where(function ($query) use ($filters, $canViewUsers): void {
+                $query->where('reference', $filters['q']);
+                if (ctype_digit($filters['q'])) {
+                    $query->orWhere('id', (int) $filters['q']);
+                }
+                if ($canViewUsers) {
+                    $query->orWhereIn('user_id', DB::table('users')->select('id')->where('username', ltrim($filters['q'], '@')));
+                }
+            });
+        }
+        $counts = array_fill_keys(['pending', 'processing', 'failed', 'completed'], 0);
+        foreach (DB::table('privacy_requests')->where('kind', 'deletion')->selectRaw('status, COUNT(*) AS total')->groupBy('status')->get() as $row) {
+            $counts[$row->status] = (int) $row->total;
         }
 
         return Inertia::render('operations/privacy/index', Records::listing($query, $filters,
-            fn ($row) => Records::row($row, ucfirst($row->kind) . ' #' . $row->id, (string) route('staff.privacy.show', ['privacyRequest' => $row->id]), $row->status, $row->reference),
+            fn ($row) => Records::row($row, ucfirst($row->kind) . ($canViewUsers && $row->user_id ? ' · User #' . $row->user_id : ''),
+                (string) route('staff.privacy.show', ['privacyRequest' => $row->id]), $row->status, $row->reference),
             'staff.privacy.index', $choices) + ['page' => ['title' => 'Privacy requests', 'breadcrumbs' => []],
-                'description' => 'Inspect request progress and retry failed work. Export files remain accessible only to their owner.']);
+                'deletion_counts' => $counts,
+                'description' => 'Track account deletions and private exports. Search by request ID, reference or current username.']);
     }
 
     public function show(Request $request, int $privacyRequest): Response
     {
-        $row = DB::table('privacy_requests')->select(self::COLUMNS)->where('id', $privacyRequest)->firstOrFail();
+        $row = DB::table('privacy_requests')->select([...self::COLUMNS, 'user_id'])->where('id', $privacyRequest)->firstOrFail();
         $context = Context::from($request);
+        $deletion = $row->kind === 'deletion';
+        $links = [];
+        $fields = Records::fields($row, self::COLUMNS);
+        if ($deletion) {
+            $event = DB::table('audit_events')->where('target_type', 'privacy_request')->where('target_id', $privacyRequest)
+                ->where('action', 'privacy.deletion.requested')->first();
+            $row->requested_by = match ($event?->actor_type) {
+                'staff' => 'Staff',
+                'user' => 'Account owner',
+                default => 'Unavailable',
+            };
+            $columns = ['requested_by', 'reference', 'created_at', 'updated_at', 'attempts'];
+            if ($event?->actor_type === 'staff' && $context->can('users.delete')) {
+                $row->requested_by .= $event->actor_id ? ' #' . $event->actor_id : '';
+                $row->reason = json_decode($event->context, true)['reason'] ?? null;
+                $columns[] = 'reason';
+            }
+            if ($row->user_id && $context->can('users.view')) {
+                $links[] = ['label' => 'User #' . $row->user_id, 'url' => (string) route('staff.users.show', ['user' => $row->user_id])];
+            }
+            $columns[] = $row->status === 'completed' ? 'completed_at' : 'status';
+            if ($row->error_code) {
+                $columns[] = 'error_code';
+            }
+            $fields = Records::fields($row, $columns);
+        }
 
         return Inertia::render('operations/privacy/show', [
-            'page' => ['title' => 'Privacy request #' . $privacyRequest, 'breadcrumbs' => []],
-            'fields' => Records::fields($row, self::COLUMNS),
+            'page' => ['title' => ($deletion ? 'Account deletion #' : 'Privacy request #') . $privacyRequest, 'breadcrumbs' => []],
+            'fields' => $fields,
+            'links' => $links,
+            'deletion_status' => $deletion ? $row->status : null,
+            'list_url' => (string) route('staff.privacy.index'),
             'retry_url' => $row->status === 'failed' && $context->can('privacy.retry') ? (string) route('staff.privacy.retry', ['privacyRequest' => $privacyRequest]) : null,
             'idempotency_key' => bin2hex(random_bytes(16)),
         ]);

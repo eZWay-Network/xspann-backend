@@ -204,8 +204,13 @@ class PrivacyFoundationTest extends TestCase
         $this->getJson('/api/v1/auth/me')->assertStatus(401);
         $this->flushHeaders()->getJson('/api/v1/videos/' . $video->id)->assertStatus(404);
         $record = query('privacy_requests')->where('kind', 'deletion')->first();
+        $receipt = ['reference' => $record->reference];
+        $this->postJson('/api/v1/account/deletion-status', $receipt)->assertOk()->assertJsonPath('data.status', 'pending');
+        $this->postJson('/api/v1/account/deletion-status', ['reference' => str_repeat('0', 40)])->assertNotFound();
         (new ProcessPrivacyRequest($record->id))->handle();
         (new ProcessPrivacyRequest($record->id))->handle();
+        $result = $this->postJson('/api/v1/account/deletion-status', $receipt)->assertOk()->assertHeader('Cache-Control', 'no-store');
+        $this->assertSame(['status' => 'completed'], $result->json('data'));
         $this->assertSame(null, User::find($owner->id));
         foreach ([$this->mediaKey($video->storage_path), 'avatars/1/avatar.png', 'sounds/1/abandoned.m4a'] as $path) {
             $this->assertFalse(storage('public')->exists($path));

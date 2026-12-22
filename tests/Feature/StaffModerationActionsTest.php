@@ -59,6 +59,8 @@ class StaffModerationActionsTest extends TestCase
         $this->browserLogin($this->makeUser('senior'), 'senior_moderator');
         $this->browserWrite('/users/' . $owner->id . '/moderation', ['action' => 'soft_delete', 'target_version' => 2,
             'reason_code' => 'safety', 'reason' => 'Policy violation.'])->assertForbidden();
+        $endpoint = "/api/v1/staff/users/$owner->id/deletion-requests";
+        $this->postJson($endpoint, [], ['X-CSRF-TOKEN' => session('csrf_token')])->assertForbidden();
         $this->browserLogin($admin = $this->makeUser('admin'));
         DB::table('staff_sessions')->where('user_id', $admin->id)->update(['confirmed_at' => Sessions::timestamp(-600)]);
         $this->assertBrowserRejected($this->browserWrite('/users/' . $owner->id . '/moderation', ['action' => 'soft_delete', 'target_version' => 2,
@@ -68,6 +70,20 @@ class StaffModerationActionsTest extends TestCase
         $this->act('user', $owner->id, 'soft_delete');
         $this->assertSame('deleted', $owner->refresh()->status);
         $this->assertDatabaseCount('privacy_requests', 0);
+
+        $headers = ['X-CSRF-TOKEN' => session('csrf_token')];
+        $input = ['username' => $owner->username, 'target_version' => $owner->moderation_version,
+            'reason' => 'Verified closure request', 'password' => 'password123'];
+        $this->postJson($endpoint, $input)->assertStatus(419);
+        $this->postJson($endpoint, ['password' => 'incorrect'] + $input, $headers)->assertStatus(422);
+        $this->postJson($endpoint, ['target_version' => 1] + $input, $headers)->assertStatus(409);
+        $this->assertDatabaseCount('privacy_requests', 0);
+        $this->postJson($endpoint, $input, $headers)->assertAccepted()->assertJsonPath('data.status', 'pending');
+        $this->postJson($endpoint, $input, $headers)->assertStatus(409);
+        $this->assertSame('deleting', $owner->refresh()->status);
+        $this->assertDatabaseCount('privacy_requests', 1);
+        $this->assertDatabaseHas('audit_events', ['action' => 'privacy.deletion.requested', 'actor_type' => 'staff',
+            'actor_id' => $admin->id, 'affected_user_id' => $owner->id]);
     }
 
     public function testSuspensionRevokesAllAccessAndExpiryCannotLiftABan(): void

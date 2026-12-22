@@ -33,19 +33,39 @@ final class UserController
             });
         }
 
-        return Inertia::render('users/index', Records::listing($query, $filters, fn ($row) => Records::row($row,
-            $row->name . ' · @' . $row->username, (string) route('staff.users.show', ['user' => $row->id]), $row->status,
+        return Inertia::render('users/index', Records::listing($query, $filters, fn($row) => Records::row(
+            $row,
+            $row->name . ' · @' . $row->username,
+            (string) route('staff.users.show', ['user' => $row->id]),
+            $row->status,
             ($row->email_verified_at ? 'Verified' : 'Unverified') . ' · ' . ($row->onboarded_at ? 'Onboarded' : 'Onboarding pending')
-            . ($row->artist_id ? ' · Artist' : '') . ($row->staff_id ? ' · Staff' : '')), 'staff.users.index', $choices) + [
-                'page' => ['title' => 'Users', 'breadcrumbs' => []], 'description' => 'Account status, onboarding and related activity.',
-            ]);
+            . ($row->artist_id ? ' · Artist' : '') . ($row->staff_id ? ' · Staff' : '')
+        ), 'staff.users.index', $choices) + [
+            'page' => ['title' => 'Users', 'breadcrumbs' => []],
+            'description' => 'Account status, onboarding and related activity.',
+        ]);
     }
 
     public function show(Request $request, int $user): Response
     {
         $context = Context::from($request);
-        $row = DB::table('users')->select(['id', 'username', 'name', 'bio', 'status', 'admin_deleted_at', 'email_verified_at', 'onboarded_at', 'created_at'])->where('id', $user)->firstOrFail();
+        $row = DB::table('users')->select(['id', 'username', 'name', 'bio', 'status', 'moderation_version', 'admin_deleted_at', 'email_verified_at', 'onboarded_at', 'created_at'])->where('id', $user)->firstOrFail();
         $row->admin_deleted_at = Records::date($row->admin_deleted_at, 'UTC');
+        $deleting = $row->status === 'deleting';
+        $deletion = null;
+        $requestUrl = null;
+        if ($deleting && $context->can('privacy.view')) {
+            $id = DB::table('privacy_requests')->where('active_key', "deletion:$user")->value('id');
+            if ($id) {
+                $requestUrl = (string) route('staff.privacy.show', ['privacyRequest' => $id]);
+            }
+        } elseif (!$deleting && $context->can('users.delete') && $user !== (int) $context->user->id) {
+            $deletion = [
+                'url' => (string) route('api.v1.staff.users.deletion', ['user' => $user]),
+                'username' => $row->username,
+                'target_version' => (int) $row->moderation_version,
+            ];
+        }
         $links = [];
         if ($context->can('artists.view')) {
             foreach (DB::table('artists')->where('user_id', $user)->select(['id', 'stage_name'])->get() as $artist) {
@@ -60,12 +80,16 @@ final class UserController
             ->select(['id', 'report_id', 'action', 'created_at'])->orderBy('id', 'desc')->limit(20)->all() : [];
 
         return Inertia::render('users/show', [
-            'moderation' => \App\Http\Resources\Staff\ModerationActions::forTarget($context, 'user', $user),
+            'moderation' => $deleting ? null : \App\Http\Resources\Staff\ModerationActions::forTarget($context, 'user', $user),
+            'deletion' => $deletion,
+            'deletion_request_url' => $requestUrl,
             'page' => ['title' => $row->name, 'breadcrumbs' => []],
             'fields' => Records::fields($row, ['id', 'username', 'name', 'bio', 'status', 'admin_deleted_at', 'email_verified_at', 'onboarded_at', 'created_at']),
             'links' => $links,
-            'history' => array_map(fn ($decision) => ['label' => ucfirst($decision->action) . ' · case #' . $decision->report_id,
-                'url' => (string) route('staff.reports.show', ['report' => $decision->report_id])], $history),
+            'history' => array_map(fn($decision) => [
+                'label' => ucfirst($decision->action) . ' · case #' . $decision->report_id,
+                'url' => (string) route('staff.reports.show', ['report' => $decision->report_id])
+            ], $history),
             'contact_url' => $context->can('users.contact.view') ? (string) route('staff.users.contact', ['user' => $user]) : null,
             'case_target' => $context->can('content.case.create') && $user !== (int) $context->user->id
                 && User::visibleTo(null)->whereKey($user)->exists() ? ['type' => 'user', 'id' => $user, 'url' => (string) route('staff.cases.create')] : null,

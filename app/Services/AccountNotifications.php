@@ -14,6 +14,10 @@ class AccountNotifications
 {
     public function reset(User $user, bool $staff = false): void
     {
+        if ($user->status === 'deleting') {
+            return;
+        }
+
         $key = 'accounts.reset.' . hash('sha256', $user->email);
 
         Cache::lock($key, 10)->block(5, function () use ($user, $staff) {

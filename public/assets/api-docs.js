@@ -44,7 +44,8 @@
     const body = endpoint.example;
     const multipart = endpoint.contentType === "multipart/form-data";
     const headers = { Accept: endpoint.responseType === "binary" ? "*/*" : "application/json", ...(endpoint.headers || {}) };
-    if (endpoint.auth) headers.Authorization = "Bearer <access-token>";
+    const staff = endpoint.access === "staff_session";
+    if (endpoint.auth && !staff) headers.Authorization = "Bearer <access-token>";
     if (endpoint.contentType === "application/json")
       headers["Content-Type"] = "application/json";
     const entries = Object.entries(body);
@@ -66,6 +67,7 @@
         `  method: ${JSON.stringify(endpoint.method)}`,
         `  headers: ${JSON.stringify(headers, null, 2).replace(/\n/g, "\n  ")}`,
       ];
+      if (staff) options.push('  credentials: "same-origin"');
       if (multipart) options.push("  body: form");
       else if (entries.length)
         options.push(
@@ -80,6 +82,7 @@
       );
     }
     const lines = [`curl --request ${endpoint.method} ${shellQuote(url)}`];
+    if (staff) lines.push("  --cookie '<staff-session-cookie>'");
     for (const [key, value] of Object.entries(headers))
       lines.push(`  --header ${shellQuote(key + ": " + value)}`);
     if (multipart) {

@@ -26,7 +26,7 @@ class SendAccountEmail implements JobInterface
     {
         $user = User::find($this->userId);
 
-        if (!$user) {
+        if (!$user || $user->status === 'deleting') {
             return;
         }
         $template = $this->templateKey ? query('email_templates')->where('slug', $this->templateKey)->first() : null;

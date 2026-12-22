@@ -58,11 +58,13 @@ class FoundationApiReference
             'PrivacyController@deleteAccount',
             'Privacy',
             'Request account deletion',
-            'Consumes a delete_account proof. Immediately hides the account and revokes all access and staff sessions. A durable background request removes media and personal records with retries. Retained report/audit evidence follows the documented retention policy. Deletion is not reversible.' . $proofTransport,
+            'After explicit confirmation, call POST /auth/reauthenticate with purpose=delete_account and either the password or a fresh linked Google token. Use the same bearer session within five minutes.' . $proofTransport . ' A 202 response is irreversible. Save the private reference for POST /account/deletion-status, clear local credentials and stop authenticated requests. Access ends immediately. Background cleanup handles subscriptions, media and personal records. Report and audit evidence follow retention policy.',
             ['reference' => '<request-reference>', 'status' => 'pending'],
             '202',
             $proof,
-            ['proof' => '<delete-account-proof>']
+            ['proof' => '<delete-account-proof>'],
+            null,
+            ['409' => 'Another active super admin is required.', '422' => 'Missing, expired, mismatched or consumed proof. Reauthenticate for deletion.']
         );
         $add(
             'PrivacyController@requestDeletionEmail',
@@ -78,11 +80,43 @@ class FoundationApiReference
             'PrivacyController@confirmDeletion',
             'Privacy',
             'Confirm emailed deletion request',
-            'POST the token from the emailed link after an explicit confirmation in the web UI. Token is valid for one hour and one use. This invokes the same deletion workflow as authenticated requests; GET links never delete accounts.',
+            'POST the token from the emailed link after explicit confirmation. Opening the link never deletes an account. The token is valid for one hour and one use. On 202, access ends immediately and deletion is irreversible. Save the private reference for POST /account/deletion-status.',
             ['reference' => '<request-reference>', 'status' => 'pending'],
             '202',
             ['token' => ['required', 'string', 'max:128']],
-            ['token' => '<email-token>']
+            ['token' => '<email-token>'],
+            null,
+            ['409' => 'Another active super admin is required.', '422' => 'Invalid, expired or consumed email token.']
+        );
+        $add(
+            'PrivacyController@deletionStatus',
+            'Privacy',
+            'Check account deletion status',
+            'After sign-out, send the private reference from the accepted deletion in the JSON body. Keep it out of URLs and logs. Returns only pending, processing, failed (cleanup can retry) or completed. Access stays revoked throughout. Completed receipts expire after ' . config('policies.completed_privacy_retention_days', 30) . ' days.',
+            ['status' => 'completed'],
+            '200',
+            ['reference' => ['required', 'string', 'size:40']],
+            ['reference' => '<request-reference>'],
+            null,
+            ['404' => 'Unknown or expired deletion receipt.']
+        );
+        $add(
+            'PrivacyController@staffDeletion',
+            'Privacy',
+            'Permanently delete a user as staff',
+            'Staff workspace only. Requires a super admin browser session, CSRF header and the acting staff password. Confirm the exact username without @ and send target_version from the user detail page. The reason is audited. Access ends immediately and cleanup runs asynchronously. This cannot be restored through moderation. Follow request_url in the staff workspace to track progress.',
+            ['reference' => '<request-reference>', 'status' => 'pending', 'request_url' => url('/operations/privacy/1')],
+            '202',
+            \App\Http\Requests\Staff\AccountDeletionRequest::class,
+            ['username' => 'alex', 'target_version' => 1, 'reason' => 'Verified account closure request', 'password' => '<staff-password>'],
+            null,
+            [
+                '401' => 'Missing or expired staff session.',
+                '403' => 'Insufficient permission or attempted self-deletion.',
+                '409' => 'Account changed, already deleting or protected as the last admin.',
+                '419' => 'Invalid CSRF token. Refresh the staff page.',
+                '422' => 'Invalid confirmation fields or staff password.',
+            ]
         );
         $add(
             'PrivacyController@export',

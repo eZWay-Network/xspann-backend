@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Staff\AccountDeletionRequest;
 use App\Jobs\SendDeletionConfirmation;
 use App\Services\{AuditTrail, PrivacyRequests};
+use App\Services\Staff\Context;
 use Spark\Facades\Hash;
 use Spark\Foundation\Exceptions\ValidationException;
 use Spark\Http\{Request, Response};
@@ -15,7 +17,7 @@ class PrivacyController extends Controller
     {
         $record = PrivacyRequests::request($request->user(), 'deletion', $this->proof($request));
 
-        return json(['data' => ['reference' => $record->reference, 'status' => $record->status]], 202);
+        return $this->accepted($record);
     }
 
     public function requestDeletionEmail(Request $request): Response
@@ -31,7 +33,35 @@ class PrivacyController extends Controller
         $input = $request->validate(['token' => ['required', 'string', 'max:128']]);
         $record = PrivacyRequests::confirmDeletion($input->token);
 
-        return json(['data' => ['reference' => $record->reference, 'status' => $record->status]], 202);
+        return $this->accepted($record);
+    }
+
+    private function accepted(object $record, bool $staff = false): Response
+    {
+        $data = ['reference' => $record->reference, 'status' => $record->status];
+        if ($staff) {
+            $data['request_url'] = (string) route('staff.privacy.show', ['privacyRequest' => $record->id]);
+        }
+
+        return json(['data' => $data], Response::STATUS_ACCEPTED)->setHeader('Cache-Control', 'no-store');
+    }
+
+    public function deletionStatus(Request $request): Response
+    {
+        $input = $request->validate(['reference' => ['required', 'string', 'size:40']], $request->post()->all());
+        $status = query('privacy_requests')->where('kind', 'deletion')->where('reference', $input->reference)->value('status');
+        abort_unless($status !== null, 404, 'Deletion request not found.');
+
+        return json(['data' => ['status' => $status]])->setHeader('Cache-Control', 'no-store');
+    }
+
+    public function staffDeletion(AccountDeletionRequest $request, string $user): Response
+    {
+        abort_unless(preg_match('/^[1-9][0-9]{0,14}$/D', $user), 404, 'Account not found.');
+        abort_if($request->getQueryParams()->count() > 0, 422, 'Send confirmation fields in the request body.');
+        $record = PrivacyRequests::staffDeletion(Context::from($request), (int) $user, $request->validated()->toArray());
+
+        return $this->accepted($record, staff: true);
     }
 
     public function export(Request $request): Response

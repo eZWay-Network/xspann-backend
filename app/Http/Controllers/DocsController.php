@@ -38,6 +38,10 @@ class DocsController extends Controller
             $entry['id'] = strtolower(str_replace('@', '-', $key));
             $entry['auth'] = (bool) array_intersect(['auth', 'restricted'], $route['middleware']);
             $entry['access'] = (in_array('restricted', $route['middleware'], true) ? 'verified_recovery' : ($entry['auth'] ? 'active_verified_adult' : 'public'));
+            if (in_array('staff.api', $route['middleware'], true)) {
+                $entry['auth'] = true;
+                $entry['access'] = 'staff_session';
+            }
             $entry['rate'] = null;
             foreach ($route['middleware'] as $middleware) {
                 if (str_starts_with($middleware, 'throttle:')) {
@@ -48,6 +52,7 @@ class DocsController extends Controller
             $entry['headers'] = match ($key) {
                 'PrivacyController@export' => ['X-Reauth-Proof' => '<export-proof>'],
                 'PrivacyController@deleteAccount' => ['X-Reauth-Proof' => '<delete-account-proof>'],
+                'PrivacyController@staffDeletion' => ['X-CSRF-TOKEN' => '<staff-session-csrf-token>'],
                 'BillingController@checkout' => ['Idempotency-Key' => '<unique-purchase-key>'],
                 'BillingController@changePlan' => ['Idempotency-Key' => '<unique-plan-change-key>'],
                 'PromotionController@submit' => ['Idempotency-Key' => '<unique-promotion-operation-key>'],

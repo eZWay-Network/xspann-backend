@@ -7,13 +7,16 @@ use Tests\TestCase;
 
 class StaffRouteContractTest extends TestCase
 {
-    public function testStepTwoRetiresStaffApiAndPreservesEveryCustomerMethodPathPair(): void
+    public function testVersionedRoutesPreserveCustomerApiAndRequireStaffSessionForAdminDeletion(): void
     {
         $fixture = json_decode(file_get_contents(dirname(__DIR__) . '/Fixtures/staff/api-route-baseline.json'), true, flags: JSON_THROW_ON_ERROR);
         $expected = $fixture['customer_routes'];
         $actual = [];
 
-        foreach (app(Router::class)->getRoutes() as $name => $route) {
+        $routes = app(Router::class)->getRoutes();
+        $deletion = $routes['api.v1.staff.users.deletion'];
+        $this->assertSame(['staff.api', 'staff.can:users.delete', 'throttle:5'], array_slice($deletion['middleware'], 0, 3));
+        foreach ($routes as $route) {
             if (str_starts_with($route['path'], '/api/v1/')) {
                 $actual[] = $route['method'] . ' ' . $route['path'];
             }
@@ -25,6 +28,8 @@ class StaffRouteContractTest extends TestCase
         $expected[] = 'GET /api/v1/artist-highlights';
         $expected[] = 'POST /api/v1/billing/subscription/change-plan';
         $expected[] = 'POST /api/v1/billing/subscription/cancel-plan-change';
+        $expected[] = 'POST /api/v1/account/deletion-status';
+        $expected[] = 'POST /api/v1/staff/users/{user}/deletion-requests';
         sort($actual);
         sort($expected);
         $this->assertSame(157, count($fixture['customer_routes']));

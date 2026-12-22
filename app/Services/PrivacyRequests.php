@@ -4,7 +4,7 @@ namespace App\Services;
 
 use App\Jobs\{DeleteAudio, DeleteUnusedMedia, DeleteVideo, ProcessPrivacyRequest};
 use App\Models\{Artist, Audio, Notification, User, Video};
-use App\Services\Staff\{StaffException, Team};
+use App\Services\Staff\{BrowserAuth, Context, Sessions, StaffException, Team};
 use Spark\Facades\{Cache, DB, Hash};
 use function in_array;
 
@@ -16,7 +16,7 @@ class PrivacyRequests
             $accept = function () use ($user, $kind, $proof): object {
                 AccountSecurity::consume($proof, $kind === 'deletion' ? 'delete_account' : 'export_data', $user->id, AccountSecurity::session());
 
-                return self::create($user, $kind);
+                return self::create(self::lockUser($user->id), $kind);
             };
 
             return $kind === 'deletion' ? Team::locked($accept) : DB::transaction($accept);
@@ -32,28 +32,57 @@ class PrivacyRequests
         $record = Team::locked(function () use ($token): object {
             $userId = AccountSecurity::consume($token, 'email_deletion');
 
-            return self::create(User::findOrFail($userId), 'deletion');
+            return self::create(self::lockUser($userId), 'deletion');
         });
         self::dispatch((int) $record->id);
 
         return $record;
     }
 
-    private static function create(User $user, string $kind): object
+    public static function staffDeletion(Context $context, int $userId, array $input): object
+    {
+        $context->authorize('users.delete');
+        if ($userId === (int) $context->user->id) {
+            throw new StaffException('You cannot delete your own account from the staff workspace.', 403);
+        }
+
+        BrowserAuth::throttle('confirmation:' . $context->user->id);
+        $record = Team::locked(function () use ($context, $userId, $input): object {
+            $current = Sessions::requireCurrent($context);
+            $current->authorize('users.delete');
+            BrowserAuth::verifyPassword($current->user, $input['password']);
+
+            $user = self::lockUser($userId);
+            if ($user->status === 'deleting') {
+                throw new StaffException('Deletion is already in progress. Refresh to view the request.', 409);
+            }
+            if ($user->username !== $input['username'] || (int) $user->moderation_version !== (int) $input['target_version']) {
+                throw new StaffException('The account or username has changed. Refresh and review the account again.', 409);
+            }
+
+            return self::create($user, 'deletion', $current, trim($input['reason']));
+        });
+        self::dispatch((int) $record->id);
+
+        return $record;
+    }
+
+    private static function lockUser(int $id): User
     {
         Communications::lock();
 
-        // A real row write also serializes this path on SQLite.
-        DB::table('users')->where('id', $user->id)->update(['updated_at' => now()->toDateTimeString()]);
-        $user->refresh();
+        return User::whereKey($id)->lockForUpdate()->firstOrFail();
+    }
 
-        $existing = DB::table('privacy_requests')->where('active_key', "$kind:$user->id")->first();
+    private static function create(User $user, string $kind, ?Context $staff = null, ?string $reason = null): object
+    {
+        $existing = DB::table('privacy_requests')->where('active_key', "$kind:$user->id")->lockForUpdate()->first();
         if ($existing) {
             return $existing;
         }
 
         abort_unless(
-            in_array($user->status, ['active', 'suspended', 'banned'], true),
+            in_array($user->status, ['active', 'suspended', 'banned'], true) || ($staff && $user->status === 'deleted'),
             403,
             'This account is not available.'
         );
@@ -61,6 +90,9 @@ class PrivacyRequests
         if ($kind === 'deletion') {
             $member = DB::table('staff_accounts')->where('user_id', $user->id)->lockForUpdate()->first();
             if ($member) {
+                if ($member->enabled) {
+                    $staff?->authorize('staff.manage');
+                }
                 try {
                     Team::protectLastAdmin($member, $member->role, false);
                 } catch (StaffException $exception) {
@@ -77,7 +109,7 @@ class PrivacyRequests
             'active_key' => "$kind:$user->id",
             'manifest' => $kind === 'deletion' ? Hash::encrypt(json_encode(array_values(array_filter([
                 $user->avatar,
-                Artist::where('user_id', $user->id)->first()?->image,
+                Artist::where('user_id', $user->id)->lockForUpdate()->first()?->image,
             ])), JSON_THROW_ON_ERROR)) : null,
             'expires_at' => $kind === 'export' ? now()->addHours(config('policies.export_hours', 24))->toDateTimeString() : null,
             'created_at' => now()->toDateTimeString(),
@@ -85,11 +117,18 @@ class PrivacyRequests
         ]);
 
         if ($kind === 'deletion') {
-            $user->update(['status' => 'deleting']);
+            if (DB::table('users')->where('id', $user->id)->update([
+                'status' => 'deleting',
+                'remember_token' => null,
+                'updated_at' => now()->toDateTimeString(),
+            ]) !== 1) {
+                throw new \RuntimeException('Account could not be marked for deletion.');
+            }
             \App\Services\Promotions\Invalidations::record('user', $user->id);
             Realtime::retire($user->id);
             DB::table('billing_subscriptions')->where('user_id', $user->id)->update(['deletion_requested_at' => \App\Services\Billing\Billing::timestamp()]);
-            \App\Services\Staff\Sessions::revokeAll($user->id);
+            Sessions::revokeAll($user->id);
+            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
             foreach (['jwt_access_tokens', 'account_action_tokens'] as $table) {
                 DB::table($table)->where('user_id', $user->id)->delete();
             }
@@ -98,7 +137,11 @@ class PrivacyRequests
             ]);
         }
 
-        AuditTrail::record("privacy.$kind.requested", ['request_id' => $id], $user->id);
+        $audit = ['request_id' => $id, 'target_type' => 'privacy_request', 'target_id' => $id];
+        if ($staff) {
+            $audit += ['subject_user_id' => $user->id, 'reason' => $reason];
+        }
+        AuditTrail::record("privacy.$kind.requested", $audit, $staff?->user->id ?? $user->id, $staff ? 'staff' : 'user');
 
         return DB::table('privacy_requests')->where('id', $id)->first();
     }

@@ -511,7 +511,8 @@ class Moderation
             $target = DB::table(self::TABLES[$decision->target_type])->where('id', $decision->target_id)->lockForUpdate()->first();
             $before = $target ? self::state($decision->target_type, $target) : ['status' => 'unavailable'];
             if ($input['outcome'] === 'overturn') {
-                abort_unless($target && !in_array($target->status ?? null, ['deleting', 'deleted'], true) || ($target && $decision->target_type === 'user' && $target->admin_deleted_at), 409, 'This target was permanently deleted.');
+                $softDeleted = $decision->target_type === 'user' && $target?->status === 'deleted' && $target->admin_deleted_at;
+                abort_unless($target && (!in_array($target->status ?? null, ['deleting', 'deleted'], true) || $softDeleted), 409, 'This target was permanently deleted.');
                 self::protectAccount($staff, $decision->target_type, $target, $decision->action, $context, true);
                 self::authorize($staff, self::ability($decision->target_type, $decision->action));
                 self::lift((int) $decision->id);

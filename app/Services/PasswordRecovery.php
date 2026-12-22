@@ -14,7 +14,7 @@ final class PasswordRecovery
             DB::transaction(function () use ($email, $token, $password): void {
                 $reset = DB::table('password_reset_tokens')->where('email', $email)->lockForUpdate()->first();
                 $user = User::where('email', $email)->lockForUpdate()->first();
-                abort_unless($reset && $user && Hash::password($token, $reset->token)
+                abort_unless($reset && $user && $user->status !== 'deleting' && Hash::password($token, $reset->token)
                     && !Carbon::parse($reset->created_at)->addMinutes(config('app.password_reset_expiration_minutes', 60))->isPast(),
                     422, 'This password reset token is invalid.');
                 if (!$user->update(['password' => $password, 'remember_token' => null])) {
