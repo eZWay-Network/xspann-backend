@@ -7,13 +7,22 @@ use App\Services\Staff\StaffException;
 
 final class Templates
 {
-    public static function validate(array $input, bool $promotion): void
+    public static function campaignKind(string $slug): ?string
+    {
+        return match (true) {
+            str_starts_with($slug, 'promo') => 'promotion',
+            str_starts_with($slug, 'notice_') => 'notice',
+            default => null,
+        };
+    }
+
+    public static function validate(array $input, bool $campaign): void
     {
         // Only literal presentation markup; member data and account links cannot become attributes.
         $markup = '~</?(?:p|strong|em|h[1-3]|ul|ol|li)>|<br\s*/?>~i';
         $content = $input['html_body'];
-        if ($promotion) {
-            // Promotional calls to action support fixed HTTPS destinations.
+        if ($campaign) {
+            // Campaign templates support fixed HTTPS destinations.
             $content = preg_replace('~<a href="https://[a-z0-9.-]+(?::[0-9]+)?(?:[/?#][^"<>\s{}]*)?">|</a>~i', '', $content);
         }
         if (str_contains(preg_replace($markup, '', $content), '<')) {
@@ -21,7 +30,7 @@ final class Templates
         }
         foreach (['subject', 'html_body', 'text_body'] as $field) {
             $allowed = ['{{member.name}}', '{{app.name}}'];
-            if (!$promotion && $field !== 'subject') {
+            if (!$campaign && $field !== 'subject') {
                 $allowed[] = '{{message}}';
                 if (!str_contains($input[$field], '{{message}}')) {
                     throw new StaffException('Include {{message}} to deliver the account instructions.', 422, $field);

@@ -16,7 +16,7 @@ final class EmailController
         return Inertia::render('settings/email', [
             'page' => ['title' => 'Email studio', 'breadcrumbs' => []],
             'templates' => query('email_templates')->orderBy('name')->all(),
-            'delivery' => Transport::settings(), 'audience' => Campaigns::audienceSize(),
+            'delivery' => Transport::settings(), 'audience' => Campaigns::audienceCounts(), 'segments' => Campaigns::segments(),
             'campaigns' => Campaigns::recent(), 'request_key' => bin2hex(random_bytes(20)),
             'app_name' => config('app.name'),
         ]);
@@ -37,13 +37,14 @@ final class EmailController
     {
         $data = $request->validated()->toArray();
         return $this->write($request, function (int $actor) use ($slug, $data): void {
-            $promotion = $slug === 'new' || str_starts_with($slug, 'promo');
-            Templates::validate($data, $promotion);
-            $data['enabled'] = !$promotion || filter_var($data['enabled'], FILTER_VALIDATE_BOOLEAN);
+            $create = in_array($slug, ['new', 'new-notice'], true);
+            $campaign = $create || Templates::campaignKind($slug) !== null;
+            Templates::validate($data, $campaign);
+            $data['enabled'] = !$campaign || filter_var($data['enabled'], FILTER_VALIDATE_BOOLEAN);
             $version = (int) $data['version'];
             $data['version'] = $version + 1;
-            if ($slug === 'new') {
-                $slug = 'promo_' . bin2hex(random_bytes(8));
+            if ($create) {
+                $slug = ($slug === 'new-notice' ? 'notice_' : 'promo_') . bin2hex(random_bytes(8));
                 query('email_templates')->insert([...$data, 'slug' => $slug, 'version' => 1]);
             } elseif (query('email_templates')->where('slug', $slug)->where('version', $version)->update($data) !== 1) {
                 throw new StaffException('The template changed. Reload before saving.', 409);
@@ -80,6 +81,8 @@ final class EmailController
     public function campaign(EmailCampaignRequest $request): Response
     {
         $data = $request->validated()->toArray();
-        return $this->write($request, fn(int $actor) => Campaigns::queue($data['request_key'], (int) $data['version'], $actor, $data['slug']), 'Promotional campaign queued.');
+        return $this->write($request, fn(int $actor) => Campaigns::queue(
+            $data['request_key'], (int) $data['version'], $actor, $data['slug'], $data['segment'] ?? 'all'
+        ), 'Email campaign queued.');
     }
 }

@@ -31,13 +31,15 @@ The frontend's `NEXT_PUBLIC_API_URL` must point to `APP_URL/api/v1`. Its service
 
 Super admins can open **Email Template** in the main sidebar or **Settings → Email studio** (`/settings/email`) to edit account email templates, create promotional templates, preview messages, and configure the sender and SMTP connection. Delivery uses the environment settings until an admin saves an override. Apply the forward migration with `php spark migrate` and build the staff assets with `npm run build`.
 
-The default worker sends account emails. Supervise an additional worker for promotional campaigns:
+In **Email studio → Campaigns**, select a message type and audience segment. Promotions reach opted-in members. Service notices reach active, verified, onboarded members in the selected segment, including members who have not subscribed to promotions. Create notice templates using **Templates → New service notice**. Choose all active members, Free, or a configured paid plan such as Artist Starter or Artist Pro. The count uses current paid access in the configured billing environment. Membership is snapshotted when queued and eligibility is checked again before sending.
+
+The default worker sends account emails. Supervise an additional worker for email campaigns:
 
 ```sh
 php spark queue:work --queue=email --sleep=1
 ```
 
-A customer can use the authenticated `PATCH /api/v1/me/communication-preferences` endpoint with `{"promotional_email_enabled":true}` to subscribe, or `false` to withdraw. The default is off. Campaigns snapshot the saved template and its eligible subscribers, check each subscription again before delivery, and include a confirmation link for unsubscribing. Set `APP_URL` to the public backend origin for these links. The campaign history shows delivery counts. An interrupted delivery with an uncertain result is marked unconfirmed to prevent an automatic duplicate.
+A customer can use the authenticated `PATCH /api/v1/me/communication-preferences` endpoint with `{"promotional_email_enabled":true}` to subscribe, or `false` to withdraw. The default is off. Promotions snapshot the saved template and include a confirmation link for unsubscribing. Set `APP_URL` to the public backend origin for these links. The campaign history shows delivery counts. An interrupted delivery with an uncertain result is marked unconfirmed to prevent an automatic duplicate.
 
 ## Staff implementation — Step 3
 

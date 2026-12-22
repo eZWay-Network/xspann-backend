@@ -27,7 +27,16 @@ type Delivery = {
   encryption: string;
   version: number;
 };
+type CampaignKind = "promotion" | "notice";
+const kindLabels = { promotion: "Promotional email", notice: "Service notice" };
+function campaignKind(slug: string): CampaignKind | undefined {
+  if (slug === "new" || slug.startsWith("promo")) return "promotion";
+  if (slug === "new-notice" || slug.startsWith("notice_")) return "notice";
+}
+
 type Campaign = {
+  kind: CampaignKind;
+  segment: string;
   id: number;
   subject: string;
   created_at: string;
@@ -36,7 +45,8 @@ type Campaign = {
 type Props = {
   templates: Template[];
   delivery: Delivery;
-  audience: number;
+  audience: Record<CampaignKind, Record<string, number>>;
+  segments: Record<string, string>;
   campaigns: Campaign[];
   request_key: string;
   app_name: string;
@@ -88,13 +98,14 @@ function Editor({
   onCreate: (templates: Template[]) => void;
 }) {
   const [tab, setTab] = useState<"Compose" | "Settings" | "Preview">("Compose");
-  const promo = item.slug === "new" || item.slug.startsWith("promo");
+  const kind = campaignKind(item.slug);
+  const creating = item.slug === "new" || item.slug === "new-notice";
   const { slug, ...fields } = item;
   const f = useForm({ ...fields, enabled: Boolean(Number(fields.enabled)) });
   const vars = [
     "{{member.name}}",
     "{{app.name}}",
-    ...(promo ? [] : ["{{message}}"]),
+    ...(kind ? [] : ["{{message}}"]),
   ];
   const sample = (value: string) =>
     value
@@ -105,7 +116,7 @@ function Editor({
         "Your account instructions and personal link appear here.",
       );
   // Render only supported formatting in the isolated preview, including for unsaved input.
-  const previewHtml = promo
+  const previewHtml = kind
     ? f.data.html_body
         .replace(
           /<a href="https:\/\/[a-z0-9.-]+(?::[0-9]+)?(?:[/?#][^"<>\s{}]*)?">/gi,
@@ -129,7 +140,7 @@ function Editor({
         f.post("/settings/email/templates/" + slug, {
           preserveScroll: true,
           onSuccess: (page) => {
-            if (slug === "new") onCreate(page.props.templates as Template[]);
+            if (creating) onCreate(page.props.templates as Template[]);
           },
         });
       }}
@@ -137,12 +148,12 @@ function Editor({
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-xs text-muted-foreground">
-            {promo ? "Promotional email" : "Account email"}
+            {kind ? kindLabels[kind] : "Account email"}
           </p>
           <h3 className="font-semibold">{item.name}</h3>
         </div>
         <Button size="sm" loading={f.processing} type="submit">
-          {slug === "new" ? "Create template" : "Save template"}
+          {creating ? "Create template" : "Save template"}
         </Button>
       </div>
       <Tabs
@@ -174,8 +185,8 @@ function Editor({
           ))}
           <p className="text-xs text-muted-foreground">
             Available variables · {vars.join("  ")}
-            {promo && " · HTTPS links are supported."}
-            {!promo &&
+            {kind && " · HTTPS links are supported."}
+            {!kind &&
               ". Include {{message}} in both bodies for the account link."}
           </p>
         </>
@@ -190,7 +201,7 @@ function Editor({
               onChange={(e) => f.setData("name", e.target.value)}
             />
           </label>
-          {promo ? (
+          {kind ? (
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -216,14 +227,16 @@ function Editor({
             srcDoc={
               '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><body>' +
               escaped +
-              (promo ? "<p>Unsubscribe from promotional email</p>" : "") +
+              (kind === "promotion"
+                ? "<p>Unsubscribe from promotional email</p>"
+                : "") +
               "</body>"
             }
           />
           <p className="text-xs text-muted-foreground">Plain text</p>
           <pre className="whitespace-pre-wrap text-sm">
             {sample(f.data.text_body)}
-            {promo && "\n\nUnsubscribe from promotional email"}
+            {kind === "promotion" && "\n\nUnsubscribe from promotional email"}
           </pre>
         </>
       )}
@@ -316,12 +329,21 @@ function DeliveryForm({ delivery }: { delivery: Delivery }) {
     </form>
   );
 }
-function Campaigns({ templates, audience, campaigns, request_key }: Props) {
+function Campaigns({
+  templates,
+  segments,
+  audience,
+  campaigns,
+  request_key,
+}: Props) {
+  const [kind, setKind] = useState<CampaignKind>("promotion");
+  const [segment, setSegment] = useState("all");
   const enabled = templates.filter(
-    (t) => t.slug.startsWith("promo") && Number(t.enabled),
+    (t) => campaignKind(t.slug) === kind && Number(t.enabled),
   );
-  const [slug, select] = useState(enabled[0]?.slug ?? "");
-  const template = enabled.find((t) => t.slug === slug);
+  const [selected, select] = useState("");
+  const template = enabled.find((t) => t.slug === selected) ?? enabled[0];
+  const count = audience[kind][segment];
   const f = useForm({});
   return (
     <div className="space-y-5">
@@ -331,7 +353,8 @@ function Campaigns({ templates, audience, campaigns, request_key }: Props) {
           e.preventDefault();
           if (template) {
             f.transform(() => ({
-              slug,
+              slug: template.slug,
+              segment,
               version: template.version,
               request_key,
             }));
@@ -339,15 +362,51 @@ function Campaigns({ templates, audience, campaigns, request_key }: Props) {
           }
         }}
       >
-        <h3 className="font-semibold">Send a promotional campaign</h3>
+        <h3 className="font-semibold">Send an email campaign</h3>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block text-sm">
+            Message type
+            <select
+              className={control}
+              value={kind}
+              onChange={(e) => setKind(e.target.value as CampaignKind)}
+            >
+              {Object.entries(kindLabels).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm">
+            Audience segment
+            <select
+              className={control}
+              value={segment}
+              onChange={(e) => setSegment(e.target.value)}
+            >
+              {Object.entries(segments).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <FormErrors errors={f.errors} />
         <label className="block text-sm">
           Saved template
           <select
             className={control}
-            value={slug}
+            disabled={!enabled.length}
+            value={template?.slug ?? ""}
             onChange={(e) => select(e.target.value)}
           >
+            {!enabled.length && (
+              <option value="">
+                Create and enable a template in Templates
+              </option>
+            )}
             {enabled.map((t) => (
               <option key={t.slug} value={t.slug}>
                 {t.name}
@@ -357,17 +416,16 @@ function Campaigns({ templates, audience, campaigns, request_key }: Props) {
         </label>
         {template && <p className="text-sm">Subject · {template.subject}</p>}
         <p className="text-sm text-muted-foreground">
-          {audience} verified{" "}
-          {audience === 1 ? "subscriber has" : "subscribers have"} opted into
-          promotional email. Each message includes an unsubscribe link.
+          {kind === "promotion"
+            ? "Only active, verified members who completed setup and opted into promotional email are included. Each message includes an unsubscribe link."
+            : "For operational updates. Includes active, verified members who completed setup in this segment, regardless of promotional opt-in."}
         </p>
         <Button
           loading={f.processing}
           type="submit"
-          disabled={!template || !audience}
+          disabled={!template || !count}
         >
-          Queue campaign for {audience}{" "}
-          {audience === 1 ? "subscriber" : "subscribers"}
+          Queue campaign for {count} {count === 1 ? "recipient" : "recipients"}
         </Button>
       </form>
       <section className={panel}>
@@ -381,6 +439,7 @@ function Campaigns({ templates, audience, campaigns, request_key }: Props) {
           <div className="border-t pt-3" key={c.id}>
             <strong className="text-sm">{c.subject}</strong>
             <p className="text-xs text-muted-foreground">
+              {kindLabels[c.kind]} · {segments[c.segment] ?? c.segment} ·{" "}
               {c.created_at} ·{" "}
               {Object.entries(c.counts)
                 .map(([k, n]) => n + " " + k)
@@ -450,7 +509,11 @@ export default function Email(props: Props) {
   >("Templates");
   const [selected, select] = useState(props.templates[0]?.slug ?? "new");
   const [search, filter] = useState("");
-  const item = props.templates.find((t) => t.slug === selected) ?? blank;
+  const item =
+    props.templates.find((t) => t.slug === selected) ??
+    (selected === "new-notice"
+      ? { ...blank, slug: selected, name: "New service notice" }
+      : blank);
   return (
     <div className="space-y-5">
       <h2 className="text-xl font-semibold">Email studio</h2>
@@ -493,6 +556,13 @@ export default function Email(props: Props) {
               ))}
             <Button variant="secondary" size="sm" onClick={() => select("new")}>
               New promotional template
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => select("new-notice")}
+            >
+              New service notice
             </Button>
           </aside>
           <Editor

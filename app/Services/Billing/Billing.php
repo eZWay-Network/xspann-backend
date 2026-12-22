@@ -30,17 +30,23 @@ class Billing
         return $value ? str_replace(' ', 'T', $value) . 'Z' : null;
     }
 
-    public static function access(int $userId): ?object
+    public static function currentPaidPeriods(): \Spark\Database\QueryBuilder
     {
+        $at = self::timestamp();
         return DB::table('billing_paid_periods as p')
             ->join('billing_subscriptions as s', 's.id', '=', 'p.subscription_id')
             ->join('billing_catalog as c')->whereRaw('c.id = COALESCE(p.catalog_id, s.catalog_id)')
             ->join('users as u', 'u.id', '=', 's.user_id')
-            ->select(['c.plan_code', 'p.starts_at', 'p.cycle_start', 'p.ends_at', 'p.id', 's.id as subscription_id'])
-            ->where('s.user_id', $userId)->where('s.environment', config('billing.environment'))
+            ->where('s.environment', config('billing.environment'))
             ->where('u.status', 'active')->whereNull('s.deletion_requested_at')
-            ->whereNull('p.revoked_at')->where('p.starts_at', '<=', self::timestamp())
-            ->where('p.ends_at', '>', self::timestamp())->orderByRaw('p.ends_at DESC, p.id DESC')->first();
+            ->whereNull('p.revoked_at')->where('p.starts_at', '<=', $at)
+            ->where('p.ends_at', '>', $at)->orderByRaw('p.ends_at DESC, p.id DESC');
+    }
+
+    public static function access(int $userId): ?object
+    {
+        return self::currentPaidPeriods()->where('s.user_id', $userId)
+            ->select(['c.plan_code', 'p.starts_at', 'p.cycle_start', 'p.ends_at', 'p.id', 's.id as subscription_id'])->first();
     }
 
     public static function subscription(int $userId): ?object

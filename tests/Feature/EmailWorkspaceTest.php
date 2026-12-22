@@ -6,12 +6,12 @@ use App\Jobs\DeliverPromotionalEmail;
 use App\Services\Communications;
 use App\Services\Email\Transport;
 use Spark\Utils\Mail;
-use Tests\Support\StaffBrowser;
+use Tests\Support\{ArtistFixtures, BillingFixtures, StaffBrowser};
 use Tests\TestCase;
 
 class EmailWorkspaceTest extends TestCase
 {
-    use StaffBrowser;
+    use ArtistFixtures, BillingFixtures, StaffBrowser;
 
     public function testCampaignSnapshotsSavedTemplateAndHonorsConsentAtDelivery(): void
     {
@@ -65,6 +65,61 @@ class EmailWorkspaceTest extends TestCase
         ]);
         (new DeliverPromotionalEmail())->handle();
         $this->assertSame('logged', query('email_deliveries')->where('user_id', $subscriber->id)->value('status'));
+    }
+
+    public function testCampaignSegmentsUseEffectivePlanAndNoticeEligibility(): void
+    {
+        $this->billingSetup();
+        $admin = $this->makeUser('admin');
+        $free = $this->makeUser('listener');
+        Communications::updatePreferences($free->id, ['promotional_email_enabled' => true]);
+        $this->makeUser('inactive')->update(['status' => 'suspended']);
+        $this->makeUser('unverified')->update(['email_verified_at' => null]);
+        $this->makeUser('incomplete')->update(['onboarded_at' => null]);
+        foreach (['artist_starter', 'artist_pro'] as $plan) {
+            $member = $this->makeUser($plan);
+            $this->makeArtist($member);
+            $this->asUser($member);
+            $checkout = $this->checkout($plan, 'email-test-' . $plan);
+            $this->event('invoice.paid', $this->stripe->complete($checkout->session_id));
+        }
+
+        $this->browserAs($admin);
+        $path = '/settings/email';
+        $this->browserPage($path)->assertOk()
+            ->assertJsonPath('props.audience.notice.all', 4)->assertJsonPath('props.audience.notice.free', 2)
+            ->assertJsonPath('props.audience.notice.artist_pro', 1)->assertJsonPath('props.audience.notice.artist_starter', 1)
+            ->assertJsonPath('props.audience.promotion.free', 1)->assertJsonPath('props.audience.promotion.artist_pro', 0);
+        $send = ['version' => 1, 'request_key' => str_repeat('s', 40), 'slug' => 'promotion', 'segment' => 'artist_pro'];
+        $this->assertBrowserRejected($this->browserWrite("$path/campaigns", $send));
+        $this->assertBrowserRejected($this->browserWrite("$path/campaigns", [...$send, 'segment' => 'unknown']));
+        $this->assertBrowserRejected($this->browserWrite("$path/campaigns", [...$send, 'slug' => 'reset']));
+        $this->assertDatabaseCount('email_campaigns', 0);
+        $this->browserWrite("$path/campaigns", [...$send, 'segment' => 'free'])->assertStatus(303);
+        $this->assertSame($free->id, (int) query('email_deliveries')->value('user_id'));
+
+        $this->browserWrite("$path/templates/new-notice", [
+            'name' => 'Maintenance', 'subject' => 'Maintenance tomorrow', 'html_body' => '<p>Maintenance</p>',
+            'text_body' => 'Maintenance', 'enabled' => true, 'version' => 1,
+        ])->assertStatus(303);
+        $slug = query('email_templates')->where('name', 'Maintenance')->value('slug');
+        foreach (['artist_starter', 'artist_pro'] as $segment) {
+            $this->browserWrite("$path/campaigns", [...$send, 'slug' => $slug, 'segment' => $segment,
+                'request_key' => hash('sha256', $segment)])->assertStatus(303);
+        }
+        $this->assertDatabaseCount('email_deliveries', 3);
+        $pro = query('users')->where('username', 'artist_pro')->value('id');
+        $sub = query('billing_subscriptions')->where('user_id', $pro)->value('id');
+        query('billing_paid_periods')->where('subscription_id', $sub)->update(['revoked_at' => now()]);
+        $mail = new class extends Mail {
+            public function send(): bool { return $this->preSend(); }
+        };
+        $this->app->instance(Mail::class, $mail);
+        (new DeliverPromotionalEmail())->handle();
+        $this->assertSame('skipped', query('email_deliveries')->where('user_id', $pro)->value('status'));
+        $this->assertSame('artist_starter@example.com', $mail->getToAddresses()[0][0]);
+        $this->assertSame('Maintenance', $mail->AltBody);
+        $this->assertSame(0, query('email_subscriptions')->where('user_id', '!=', $free->id)->count());
     }
 
     public function testTestMailSendsOnlyToOneValidatedRecipientAndReportsFailure(): void

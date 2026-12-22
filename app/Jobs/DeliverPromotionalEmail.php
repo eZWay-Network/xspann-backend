@@ -17,7 +17,7 @@ final class DeliverPromotionalEmail implements JobInterface
             try {
                 Campaigns::deliver($delivery);
             } catch (\Throwable) {
-                Log::error('Promotional email delivery failed for local delivery {id}.', ['id' => $delivery->id]);
+                Log::error('Campaign email delivery failed for local delivery {id}.', ['id' => $delivery->id]);
             }
         }
     }
