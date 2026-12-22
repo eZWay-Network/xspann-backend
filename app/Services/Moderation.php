@@ -400,10 +400,12 @@ class Moderation
         $version = self::versionColumn($type);
         $values = [$version => DB::raw("$version + 1")];
         if ($type === 'user') {
+            $values['status'] = $deleted ? 'deleted' : (in_array('ban', $actions, true) ? 'banned' : ($actions ? 'suspended' : 'active'));
             if ($row->status === 'deleting') {
+                DB::table('privacy_requests')->where('active_key', "deletion:$id")->where('status', 'scheduled')
+                    ->update(['prior_status' => $values['status']]);
                 return;
             }
-            $values['status'] = $deleted ? 'deleted' : (in_array('ban', $actions, true) ? 'banned' : ($actions ? 'suspended' : 'active'));
             $values['admin_deleted_at'] = $deleted ? ($row->admin_deleted_at ?? Sessions::timestamp()) : null;
             if ($values['status'] !== 'active') {
                 self::revokeUserSessions($id);

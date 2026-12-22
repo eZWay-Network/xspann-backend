@@ -62,7 +62,7 @@ class CommunicationLifecycleTest extends TestCase
         $this->assertSame('Reply from other participant', $export['communications']['messages'][1]['body']);
         $this->assertFalse(str_contains(json_encode($export['communications']), $b->email));
         $proof = $this->postJson('/api/v1/auth/reauthenticate', ['purpose' => 'delete_account', 'password' => 'password123'])->assertOk()->json('data.proof');
-        $this->postJson('/api/v1/me/deletion-requests', ['proof' => $proof])->assertAccepted();
+        $this->postJson('/api/v1/me/deletion-requests', ['timing' => 'immediate', 'proof' => $proof])->assertAccepted();
         $deletion = query('privacy_requests')->where('kind', 'deletion')->first();
         $this->assertSame(0, query('jwt_access_tokens')->where('user_id', $a->id)->count());
         (new ProcessPrivacyRequest($deletion->id))->handle();

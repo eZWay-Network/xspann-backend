@@ -86,6 +86,7 @@ class AccountSecurity
             return [
                 'proof' => self::issue($user->id, $purpose, 300, self::session()),
                 'purpose' => $purpose,
+                ...($purpose === 'delete_account' ? ['deletion_grace_days' => DeletionSchedule::DAYS] : []),
                 'expires_at' => now()->addMinutes(5),
                 'staff_access_expires_at' => null,
             ];

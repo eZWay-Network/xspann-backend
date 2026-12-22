@@ -102,6 +102,8 @@ class ApiContractTest extends TestCase
         'POST /api/v1/account/deletion-requests',
         'POST /api/v1/account/deletion-confirmations',
         'POST /api/v1/account/deletion-status',
+        'POST /api/v1/account/deletion-cancellations',
+        'POST /api/v1/staff/privacy/{privacyRequest}/cancellations',
         'POST /api/v1/staff/users/{user}/deletion-requests',
         'POST /api/v1/me/deletion-requests',
         'POST /api/v1/me/export-requests',
@@ -246,6 +248,11 @@ class ApiContractTest extends TestCase
         $this->assertTrue($staffDeletion['auth']);
         $this->assertSame(['X-CSRF-TOKEN'], array_keys($staffDeletion['headers']));
         $this->assertSame(['status'], array_keys($entries['privacycontroller-deletionstatus']['response']['data']));
+        $this->assertSame('scheduled', $entries['privacycontroller-deleteaccount']['response']['data']['status']);
+        $this->assertTrue(isset($entries['privacycontroller-deleteaccount']['response']['data']['delete_at']));
+        $this->assertSame('cancelled', $entries['privacycontroller-canceldeletion']['response']['data']['status']);
+        $this->assertSame('staff_session', $entries['privacycontroller-staffcanceldeletion']['access']);
+        $this->assertSame(['X-CSRF-TOKEN'], array_keys($entries['privacycontroller-staffcanceldeletion']['headers']));
         $highlights = $entries['artistcontroller-highlights'];
         $this->assertFalse($highlights['auth']);
         $this->assertSame([], $highlights['parameters']);

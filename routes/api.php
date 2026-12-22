@@ -55,6 +55,10 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/onboarding', [AccountController::class, 'onboarding'])->middleware('throttle:5');
     Route::post('/account/deletion-requests', [PrivacyController::class, 'requestDeletionEmail'])->middleware('throttle:5');
     Route::post('/account/deletion-confirmations', [PrivacyController::class, 'confirmDeletion'])->middleware('throttle:5');
+    Route::post('/account/deletion-cancellations', [PrivacyController::class, 'cancelDeletion'])->middleware('throttle:5');
+    Route::post('/staff/privacy/{privacyRequest}/cancellations', [PrivacyController::class, 'staffCancelDeletion'])
+        ->middleware(['staff.api', 'staff.can:users.delete', 'throttle:5'])
+        ->name('staff.privacy.cancel');
     Route::post('/account/deletion-status', [PrivacyController::class, 'deletionStatus'])->middleware('throttle:30');
     Route::post('/staff/users/{user}/deletion-requests', [PrivacyController::class, 'staffDeletion'])
         ->middleware(['staff.api', 'staff.can:users.delete', 'throttle:5'])

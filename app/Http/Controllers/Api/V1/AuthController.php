@@ -54,11 +54,18 @@ class AuthController extends Controller
 
         \App\Services\Moderation::expireSuspensions($user->id);
         $user->refresh();
-        abort_unless(in_array($user->status, ['active', 'suspended', 'banned', 'deleted'], true), 403, 'This account is not active.');
+        abort_unless(in_array($user->status, ['active', 'suspended', 'banned', 'deleted', 'deleting'], true), 403, 'This account is not active.');
 
         abort_unless($user->hasVerifiedEmail(), 403, 'Please verify your email address before logging in.');
 
-        return json(['data' => $this->payload($user)]);
+        return $this->signedIn($user);
+    }
+
+    private function signedIn(User $user): Response
+    {
+        $payload = $user->status === 'deleting' ? \App\Services\DeletionSchedule::challenge($user) : $this->payload($user);
+
+        return json(['data' => $payload])->setHeader('Cache-Control', 'no-store');
     }
 
     public function logout(): Response
@@ -197,7 +204,7 @@ class AuthController extends Controller
 
         $request->validate(['token' => 'required|string|max:8192']);
 
-        return json(['data' => $this->payload($service->user($request->validated('token')))]);
+        return $this->signedIn($service->user($request->validated('token')));
     }
 
     public function payload(User $user): array

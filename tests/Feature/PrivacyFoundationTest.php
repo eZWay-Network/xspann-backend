@@ -78,7 +78,7 @@ class PrivacyFoundationTest extends TestCase
             $owner->update(['avatar' => 'avatars/1/avatar.png']);
             storage('s3')->put('avatars/1/avatar.png', 'avatar');
             $this->asUser($owner);
-            $this->postJson('/api/v1/me/deletion-requests', ['proof' => $this->proof('delete_account')])->assertStatus(202);
+            $this->postJson('/api/v1/me/deletion-requests', ['timing' => 'immediate', 'proof' => $this->proof('delete_account')])->assertStatus(202);
             $record = query('privacy_requests')->where('kind', 'deletion')->first();
             file_put_contents($this->storagePath . '/fail-delete', '');
             $this->assertThrows(\RuntimeException::class, fn() => (new ProcessPrivacyRequest($record->id))->handle());
@@ -199,7 +199,7 @@ class PrivacyFoundationTest extends TestCase
         Notification::create(['user_id' => $other->id, 'type' => 'video_liked', 'data' => ['actor' => ['id' => $owner->id, 'name' => $owner->name]]]);
         $this->asUser($owner);
         $proof = $this->proof('delete_account');
-        $this->postJson('/api/v1/me/deletion-requests', ['proof' => $proof])->assertStatus(202);
+        $this->postJson('/api/v1/me/deletion-requests', ['timing' => 'immediate', 'proof' => $proof])->assertStatus(202);
         $this->assertSame('deleting', $owner->refresh()->status);
         $this->getJson('/api/v1/auth/me')->assertStatus(401);
         $this->flushHeaders()->getJson('/api/v1/videos/' . $video->id)->assertStatus(404);

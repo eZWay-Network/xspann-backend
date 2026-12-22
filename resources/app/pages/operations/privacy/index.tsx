@@ -1,5 +1,12 @@
 import { Link } from "@inertiajs/react";
-import { CircleCheck, CircleAlert, Clock3, RefreshCw } from "lucide-react";
+import {
+  CalendarClock,
+  Undo2,
+  CircleCheck,
+  CircleAlert,
+  Clock3,
+  RefreshCw,
+} from "lucide-react";
 import {
   RecordsScreen,
   type RecordsProps,
@@ -7,10 +14,12 @@ import {
 import { cn } from "@/lib/utils";
 
 const stages = [
+  ["scheduled", "Scheduled", CalendarClock, "text-primary"],
   ["pending", "Queued", Clock3, "text-warning"],
   ["processing", "Processing", RefreshCw, "text-primary"],
   ["failed", "Failed", CircleAlert, "text-destructive"],
   ["completed", "Completed", CircleCheck, "text-success"],
+  ["cancelled", "Cancelled", Undo2, "text-muted-foreground"],
 ] as const;
 
 export default function PrivacyRequests(
@@ -28,7 +37,7 @@ export default function PrivacyRequests(
     >
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">Account deletions</h2>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
           {stages.map(([status, label, Icon, color]) => {
             const active =
               props.filters.kind === "deletion" &&
@@ -40,7 +49,7 @@ export default function PrivacyRequests(
                 data={{ kind: "deletion", status }}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "surface focus-ring flex items-center justify-between gap-2 p-4 hover:border-primary/50",
+                  "surface focus-ring flex items-center justify-between gap-1 p-3 hover:border-primary/50",
                   active && "border-primary bg-accent",
                 )}
               >

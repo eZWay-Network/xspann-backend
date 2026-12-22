@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Jobs\{DeleteAudio, DeleteUnusedMedia, DeleteVideo, ProcessPrivacyRequest};
+use App\Jobs\{DeleteAudio, DeleteUnusedMedia, DeleteVideo, ProcessPrivacyRequest, SendDeletionNotice};
 use App\Models\{Artist, Audio, Notification, User, Video};
 use App\Services\Staff\{BrowserAuth, Context, Sessions, StaffException, Team};
 use Spark\Facades\{Cache, DB, Hash};
@@ -10,19 +10,19 @@ use function in_array;
 
 class PrivacyRequests
 {
-    public static function request(User $user, string $kind, string $proof): object
+    public static function request(User $user, string $kind, string $proof, bool $immediate = false): object
     {
-        $record = Cache::lock("accounts.privacy.$user->id", 30)->block(5, function () use ($user, $kind, $proof): object {
-            $accept = function () use ($user, $kind, $proof): object {
+        $record = Cache::lock("accounts.privacy.$user->id", 30)->block(5, function () use ($user, $kind, $proof, $immediate): object {
+            $accept = function () use ($user, $kind, $proof, $immediate): object {
                 AccountSecurity::consume($proof, $kind === 'deletion' ? 'delete_account' : 'export_data', $user->id, AccountSecurity::session());
 
-                return self::create(self::lockUser($user->id), $kind);
+                return self::create(self::lockUser($user->id), $kind, immediate: $immediate);
             };
 
             return $kind === 'deletion' ? Team::locked($accept) : DB::transaction($accept);
         });
 
-        self::dispatch((int) $record->id);
+        self::accepted($record);
 
         return $record;
     }
@@ -34,7 +34,7 @@ class PrivacyRequests
 
             return self::create(self::lockUser($userId), 'deletion');
         });
-        self::dispatch((int) $record->id);
+        self::accepted($record);
 
         return $record;
     }
@@ -60,9 +60,9 @@ class PrivacyRequests
                 throw new StaffException('The account or username has changed. Refresh and review the account again.', 409);
             }
 
-            return self::create($user, 'deletion', $current, trim($input['reason']));
+            return self::create($user, 'deletion', $current, trim($input['reason']), ($input['timing'] ?? '') === 'immediate');
         });
-        self::dispatch((int) $record->id);
+        self::accepted($record);
 
         return $record;
     }
@@ -74,7 +74,7 @@ class PrivacyRequests
         return User::whereKey($id)->lockForUpdate()->firstOrFail();
     }
 
-    private static function create(User $user, string $kind, ?Context $staff = null, ?string $reason = null): object
+    private static function create(User $user, string $kind, ?Context $staff = null, ?string $reason = null, bool $immediate = false): object
     {
         $existing = DB::table('privacy_requests')->where('active_key', "$kind:$user->id")->lockForUpdate()->first();
         if ($existing) {
@@ -101,11 +101,14 @@ class PrivacyRequests
             }
         }
 
+        $scheduled = $kind === 'deletion' && !$immediate;
         $id = DB::table('privacy_requests')->insert([
             'reference' => bin2hex(random_bytes(20)),
             'user_id' => $user->id,
             'kind' => $kind,
-            'status' => 'pending',
+            'status' => $scheduled ? 'scheduled' : 'pending',
+            'delete_at' => $scheduled ? now()->addDays(DeletionSchedule::DAYS)->toDateTimeString() : null,
+            'prior_status' => $scheduled ? $user->status : null,
             'active_key' => "$kind:$user->id",
             'manifest' => $kind === 'deletion' ? Hash::encrypt(json_encode(array_values(array_filter([
                 $user->avatar,
@@ -146,12 +149,23 @@ class PrivacyRequests
         return DB::table('privacy_requests')->where('id', $id)->first();
     }
 
+    private static function accepted(object $record): void
+    {
+        if ($record->status === 'scheduled') {
+            SendDeletionNotice::queueNotice($record->id, 'scheduled');
+            if (!DB::table('billing_customers')->where('user_id', $record->user_id)->whereNull('deleted_at')->exists()) {
+                return;
+            }
+        }
+        self::dispatch((int) $record->id);
+    }
+
     public static function dispatch(int $id): void
     {
         try {
             ProcessPrivacyRequest::dispatch($id)->onQueue('privacy')->send();
         } catch (\Throwable) {
-            // The durable pending row is recovered by the minute-level maintenance job.
+            // The durable pending row is recovered by the five-minute maintenance job.
         }
     }
 
@@ -177,7 +191,11 @@ class PrivacyRequests
     {
         Cache::lock("privacy.process.$id", 3600)->block(5, function () use ($id): void {
             $record = DB::table('privacy_requests')->where('id', $id)->first();
-            if (!$record || !in_array($record->status, ['pending', 'processing', 'failed'], true) || $record->attempts >= 5) {
+            if ($record && $record->status === 'scheduled') {
+                app(\App\Services\Billing\SubscriptionActions::class)->pauseForDeletion($record);
+                return;
+            }
+            if (!$record || ($record->delete_at && $record->delete_at > now()->toDateTimeString()) || !in_array($record->status, ['pending', 'processing', 'failed'], true) || $record->attempts >= 5) {
                 return;
             }
             if ($record->kind === 'export' && $record->expires_at && strtotime($record->expires_at) <= time()) {
@@ -288,6 +306,7 @@ class PrivacyRequests
             self::complete($record->id);
             AuditTrail::record('privacy.deletion.completed', ['request_id' => $record->id], null, 'system');
         });
+        SendDeletionNotice::queueNotice($record->id, 'completed', $user->email);
     }
 
     private static function exportAccount(object $record): void

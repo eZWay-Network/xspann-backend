@@ -16,6 +16,8 @@ class StaffRouteContractTest extends TestCase
         $routes = app(Router::class)->getRoutes();
         $deletion = $routes['api.v1.staff.users.deletion'];
         $this->assertSame(['staff.api', 'staff.can:users.delete', 'throttle:5'], array_slice($deletion['middleware'], 0, 3));
+        $cancel = $routes['api.v1.staff.privacy.cancel'];
+        $this->assertSame(['staff.api', 'staff.can:users.delete', 'throttle:5'], array_slice($cancel['middleware'], 0, 3));
         foreach ($routes as $route) {
             if (str_starts_with($route['path'], '/api/v1/')) {
                 $actual[] = $route['method'] . ' ' . $route['path'];
@@ -26,9 +28,12 @@ class StaffRouteContractTest extends TestCase
         $expected[] = 'PATCH /api/v1/conversations/{conversation}/messages/{message}';
         $expected[] = 'DELETE /api/v1/conversations/{conversation}/messages/{message}';
         $expected[] = 'GET /api/v1/artist-highlights';
+        $expected[] = 'POST /api/v1/me/artist';
         $expected[] = 'POST /api/v1/billing/subscription/change-plan';
         $expected[] = 'POST /api/v1/billing/subscription/cancel-plan-change';
         $expected[] = 'POST /api/v1/account/deletion-status';
+        $expected[] = 'POST /api/v1/account/deletion-cancellations';
+        $expected[] = 'POST /api/v1/staff/privacy/{privacyRequest}/cancellations';
         $expected[] = 'POST /api/v1/staff/users/{user}/deletion-requests';
         sort($actual);
         sort($expected);

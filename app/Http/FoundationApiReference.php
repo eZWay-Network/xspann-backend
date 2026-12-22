@@ -48,7 +48,7 @@ class FoundationApiReference
             'AccountController@reauthenticate',
             'Account safety',
             'Confirm a sensitive action',
-            'Use exactly one credential: password or a Google ID token issued within five minutes for the already linked identity. Proof expires in five minutes, is bound to the current bearer session and purpose, and can be consumed once. Staff access uses browser password login; purpose=staff is rejected here. Suspended verified users may request privacy proofs.',
+            'Use exactly one credential: password or a Google ID token issued within five minutes for the already linked identity. Proof expires in five minutes, is bound to the current bearer session and purpose, and can be consumed once. Staff access uses browser password login; purpose=staff is rejected here. Suspended verified users may request privacy proofs. For delete_account the response also includes deletion_grace_days=30. Clients offering scheduled deletion must verify that value before submitting.',
             ['proof' => '<single-use-proof>', 'purpose' => 'export_data', 'expires_at' => '2026-10-29T12:05:00Z', 'staff_access_expires_at' => null],
             '200',
             ['purpose' => ['required', ['in' => ['delete_account', 'export_data']]], 'password' => ['nullable', 'string', 'max:1024'], 'google_token' => ['nullable', 'string', 'max:8192'], 'mfa_code' => ['nullable', 'string', 'max:6']],
@@ -58,11 +58,11 @@ class FoundationApiReference
             'PrivacyController@deleteAccount',
             'Privacy',
             'Request account deletion',
-            'After explicit confirmation, call POST /auth/reauthenticate with purpose=delete_account and either the password or a fresh linked Google token. Use the same bearer session within five minutes.' . $proofTransport . ' A 202 response is irreversible. Save the private reference for POST /account/deletion-status, clear local credentials and stop authenticated requests. Access ends immediately. Background cleanup handles subscriptions, media and personal records. Report and audit evidence follow retention policy.',
-            ['reference' => '<request-reference>', 'status' => 'pending'],
+            'After explicit confirmation, call POST /auth/reauthenticate with purpose=delete_account and either the password or a fresh linked Google token. Use the same bearer session within five minutes.' . $proofTransport . ' Send timing=scheduled (default) for 30 days to cancel. Access ends immediately, public content is hidden and subscription renewal stops. Save the private reference, clear credentials and stop authenticated requests. Sign in again to obtain a cancellation token before delete_at (UTC). A reminder is sent three days before automatic permanent cleanup and a confirmation after completion. Only after a separate irreversible confirmation use timing=immediate (pending, no deadline). Report and audit evidence follow retention policy.',
+            ['reference' => '<request-reference>', 'status' => 'scheduled', 'delete_at' => '2027-01-21T12:00:00Z'],
             '202',
-            $proof,
-            ['proof' => '<delete-account-proof>'],
+            $proof + ['timing' => ['sometimes', 'string', ['in' => ['scheduled', 'immediate']]]],
+            ['proof' => '<delete-account-proof>', 'timing' => 'scheduled'],
             null,
             ['409' => 'Another active super admin is required.', '422' => 'Missing, expired, mismatched or consumed proof. Reauthenticate for deletion.']
         );
@@ -80,8 +80,8 @@ class FoundationApiReference
             'PrivacyController@confirmDeletion',
             'Privacy',
             'Confirm emailed deletion request',
-            'POST the token from the emailed link after explicit confirmation. Opening the link never deletes an account. The token is valid for one hour and one use. On 202, access ends immediately and deletion is irreversible. Save the private reference for POST /account/deletion-status.',
-            ['reference' => '<request-reference>', 'status' => 'pending'],
+            'POST the token from the emailed link after explicit confirmation. Opening the link never deletes an account. The token is valid for one hour and one use. On 202, access ends immediately. Sign in to the app to cancel within 30 days, before delete_at. This path always schedules deletion. Save the private reference for POST /account/deletion-status.',
+            ['reference' => '<request-reference>', 'status' => 'scheduled', 'delete_at' => '2027-01-21T12:00:00Z'],
             '202',
             ['token' => ['required', 'string', 'max:128']],
             ['token' => '<email-token>'],
@@ -92,7 +92,7 @@ class FoundationApiReference
             'PrivacyController@deletionStatus',
             'Privacy',
             'Check account deletion status',
-            'After sign-out, send the private reference from the accepted deletion in the JSON body. Keep it out of URLs and logs. Returns only pending, processing, failed (cleanup can retry) or completed. Access stays revoked throughout. Completed receipts expire after ' . config('policies.completed_privacy_retention_days', 30) . ' days.',
+            'After sign-out, send the private reference from the accepted deletion in the JSON body. Keep it out of URLs and logs. Scheduled returns status=scheduled and delete_at (UTC). Cancellation requires valid credentials before that time. Other states return only status, one of cancelled, pending, processing, failed (cleanup can retry) or completed. A reference never authorizes cancellation. Completed and cancelled receipts expire after ' . config('policies.completed_privacy_retention_days', 30) . ' days.',
             ['status' => 'completed'],
             '200',
             ['reference' => ['required', 'string', 'size:40']],
@@ -101,14 +101,38 @@ class FoundationApiReference
             ['404' => 'Unknown or expired deletion receipt.']
         );
         $add(
+            'PrivacyController@cancelDeletion',
+            'Privacy',
+            'Cancel scheduled deletion',
+            'Sign in using email/password or a fresh linked Google credential. Send only the single-use cancellation_token from that sign-in within five minutes and before delete_at. Keep it out of logs and URLs. On success sign in again. Restrictions remain in force, paid time is preserved until expiry, and renewals and staff privileges do not restart automatically.',
+            ['status' => 'cancelled'],
+            '200',
+            ['cancellation_token' => ['required', 'string', 'size:64']],
+            ['cancellation_token' => '<single-use-cancellation-token>'],
+            null,
+            ['409' => 'Cancellation window closed.', '422' => 'Invalid or expired token. Sign in again.']
+        );
+        $add(
+            'PrivacyController@staffCancelDeletion',
+            'Privacy',
+            'Cancel a scheduled deletion as staff',
+            'Requires a super admin browser session, CSRF header, staff password and audited reason. Use the privacy request ID before delete_at. Existing moderation restrictions remain in effect. No session is issued.',
+            ['status' => 'cancelled'],
+            '200',
+            \App\Http\Requests\Staff\CancelDeletionRequest::class,
+            ['reason' => 'Verified recovery request', 'password' => '<staff-password>'],
+            null,
+            ['409' => 'Request is no longer cancellable.', '403' => 'Insufficient permission.']
+        );
+        $add(
             'PrivacyController@staffDeletion',
             'Privacy',
-            'Permanently delete a user as staff',
-            'Staff workspace only. Requires a super admin browser session, CSRF header and the acting staff password. Confirm the exact username without @ and send target_version from the user detail page. The reason is audited. Access ends immediately and cleanup runs asynchronously. This cannot be restored through moderation. Follow request_url in the staff workspace to track progress.',
-            ['reference' => '<request-reference>', 'status' => 'pending', 'request_url' => url('/operations/privacy/1')],
+            'Schedule or immediately delete a user as staff',
+            'Staff workspace only. Requires a super admin browser session, CSRF header and the acting staff password. Confirm the exact username without @ and send target_version from the user detail page. The reason is audited. Access ends immediately. Default timing=scheduled allows owner or authorized staff cancellation for 30 days. Explicit timing=immediate queues irreversible cleanup and returns pending without delete_at. Follow request_url in the staff workspace to track progress.',
+            ['reference' => '<request-reference>', 'status' => 'scheduled', 'delete_at' => '2027-01-21T12:00:00Z', 'request_url' => url('/operations/privacy/1')],
             '202',
             \App\Http\Requests\Staff\AccountDeletionRequest::class,
-            ['username' => 'alex', 'target_version' => 1, 'reason' => 'Verified account closure request', 'password' => '<staff-password>'],
+            ['timing' => 'scheduled', 'username' => 'alex', 'target_version' => 1, 'reason' => 'Verified account closure request', 'password' => '<staff-password>'],
             null,
             [
                 '401' => 'Missing or expired staff session.',

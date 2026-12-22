@@ -14,7 +14,7 @@ class AccountNotifications
 {
     public function reset(User $user, bool $staff = false): void
     {
-        if ($user->status === 'deleting') {
+        if ($user->status === 'deleting' && ($staff || !DeletionSchedule::open($user->id))) {
             return;
         }
 

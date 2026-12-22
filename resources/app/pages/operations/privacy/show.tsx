@@ -6,6 +6,7 @@ import {
   RelatedLinks,
   type DetailProps,
 } from "@/components/staff/detail";
+import { DeleteAccount } from "@/components/staff/delete-account";
 import { FormPanel } from "@/components/staff/form-panel";
 import { ReasonField } from "@/components/staff/review-forms";
 import { Alert } from "@/components/ui/alert";
@@ -13,6 +14,16 @@ import { Button } from "@/components/ui/button";
 import { useApp } from "@/contexts/app";
 
 const progress = {
+  scheduled: {
+    variant: "info",
+    message:
+      "The account is hidden. The owner can cancel by signing in before the deadline.",
+  },
+  cancelled: {
+    variant: "success",
+    message:
+      "Deletion cancelled. Existing restrictions still apply. Subscription renewal and staff access remain off.",
+  },
   pending: {
     variant: "info",
     message: "Access revoked. Account cleanup is queued.",
@@ -36,6 +47,8 @@ const progress = {
 export default function Privacy(
   props: DetailProps & {
     retry_url: string | null;
+    cancel_url: string | null;
+    deadline: string | null;
     idempotency_key: string;
     list_url: string;
     deletion_status: keyof typeof progress | null;
@@ -75,15 +88,49 @@ export default function Privacy(
       </Link>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">{page.title}</h1>
-        {status !== "completed" && (
+        {status !== "completed" && status !== "cancelled" && (
           <Button variant="secondary" onClick={() => router.reload()}>
             <RefreshCw /> Refresh status
           </Button>
         )}
       </div>
-      <Alert variant={progress[status].variant}>
-        {progress[status].message}
-      </Alert>
+      {props.deadline ? (
+        <section className="surface flex flex-wrap items-center justify-between gap-4 p-5">
+          <div className="space-y-1">
+            <h2 className="text-sm font-medium text-muted-foreground">
+              Permanent deletion
+            </h2>
+            <time
+              className="block text-lg font-semibold tracking-tight"
+              dateTime={props.deadline}
+            >
+              {new Date(props.deadline).toLocaleString(undefined, {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+                second: "2-digit",
+                timeZoneName: "short",
+              })}
+            </time>
+            <p className="text-description">
+              {Date.parse(props.deadline) <= Date.now()
+                ? "The cancellation window has closed. Cleanup is due."
+                : progress.scheduled.message}
+            </p>
+          </div>
+          {props.cancel_url && (
+            <DeleteAccount
+              target={{ url: props.cancel_url, request: page.title }}
+            />
+          )}
+        </section>
+      ) : (
+        <Alert variant={progress[status].variant}>
+          {progress[status].message}
+        </Alert>
+      )}
       <RelatedLinks links={props.links ?? []} />
       <DetailFields fields={props.fields} title="Request details" />
       {retry}

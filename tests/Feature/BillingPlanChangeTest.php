@@ -388,7 +388,7 @@ class BillingPlanChangeTest extends TestCase
 
         $proof = $this->postJson('/api/v1/auth/reauthenticate', ['purpose' => 'delete_account', 'password' => 'password123'])
             ->assertOk()->json('data.proof');
-        $this->postJson('/api/v1/me/deletion-requests', ['proof' => $proof])->assertStatus(202);
+        $this->postJson('/api/v1/me/deletion-requests', ['timing' => 'immediate', 'proof' => $proof])->assertStatus(202);
         $deletion = query('privacy_requests')->where('kind', 'deletion')->first();
         (new \App\Jobs\ProcessPrivacyRequest($deletion->id))->handle();
         $this->assertSame('canceled', $this->stripe->objects['/subscriptions/' . $subscription->subscription_id]['status']);

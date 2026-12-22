@@ -368,7 +368,7 @@ trait ReleaseJourneys
             $this->wire('GET', '/me/artist/boost-balance', $artistToken)->assertJsonPath('data.available_cents', 500);
 
             $proof = $this->wire('POST', '/auth/reauthenticate', $artistToken, ['purpose' => 'delete_account', 'password' => 'password123'])->assertOk()->json('data.proof');
-            $this->wire('POST', '/me/deletion-requests', $artistToken, ['proof' => $proof])->assertAccepted();
+            $this->wire('POST', '/me/deletion-requests', $artistToken, ['timing' => 'immediate', 'proof' => $proof])->assertAccepted();
             $this->wire('GET', '/auth/me', $artistToken)->assertUnauthorized();
             $this->loadStripeState();
             $request = query('privacy_requests')->where('kind', 'deletion')->first();

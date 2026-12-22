@@ -71,6 +71,11 @@ class GoogleAuth
                     StorageService::validateOwner($user->avatar, $user->id, 'avatar', 'avatars');
                 }
 
+                if ($user->status === 'deleting') {
+                    abort_unless($identity && $claims['iat'] >= time() - 300, 403, 'Use your linked Google account to sign in.');
+                    return $user;
+                }
+
                 abort_unless($user->status === 'active' || (in_array($user->status, ['suspended', 'banned', 'deleted'], true) && $user->hasVerifiedEmail()), 403, 'This account is not active.');
 
                 if (!$user->hasVerifiedEmail()) {

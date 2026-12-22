@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Staff\AccountDeletionRequest;
+use App\Http\Requests\Staff\{AccountDeletionRequest, CancelDeletionRequest};
 use App\Jobs\SendDeletionConfirmation;
-use App\Services\{AuditTrail, PrivacyRequests};
+use App\Services\{AuditTrail, DeletionSchedule, PrivacyRequests};
 use App\Services\Staff\Context;
 use Spark\Facades\Hash;
 use Spark\Foundation\Exceptions\ValidationException;
@@ -15,7 +15,8 @@ class PrivacyController extends Controller
 {
     public function deleteAccount(Request $request): Response
     {
-        $record = PrivacyRequests::request($request->user(), 'deletion', $this->proof($request));
+        $input = $request->validate(['timing' => ['sometimes', 'required', 'string', 'in:scheduled,immediate']], $request->post()->all());
+        $record = PrivacyRequests::request($request->user(), 'deletion', $this->proof($request), ($input['timing'] ?? '') === 'immediate');
 
         return $this->accepted($record);
     }
@@ -39,6 +40,9 @@ class PrivacyController extends Controller
     private function accepted(object $record, bool $staff = false): Response
     {
         $data = ['reference' => $record->reference, 'status' => $record->status];
+        if ($record->delete_at) {
+            $data['delete_at'] = DeletionSchedule::deadline($record);
+        }
         if ($staff) {
             $data['request_url'] = (string) route('staff.privacy.show', ['privacyRequest' => $record->id]);
         }
@@ -49,10 +53,32 @@ class PrivacyController extends Controller
     public function deletionStatus(Request $request): Response
     {
         $input = $request->validate(['reference' => ['required', 'string', 'size:40']], $request->post()->all());
-        $status = query('privacy_requests')->where('kind', 'deletion')->where('reference', $input->reference)->value('status');
-        abort_unless($status !== null, 404, 'Deletion request not found.');
+        $record = query('privacy_requests')->where('kind', 'deletion')->where('reference', $input->reference)->first();
+        abort_unless($record !== null, 404, 'Deletion request not found.');
 
-        return json(['data' => ['status' => $status]])->setHeader('Cache-Control', 'no-store');
+        $data = ['status' => $record->status];
+        if ($record->status === 'scheduled') {
+            $data['delete_at'] = DeletionSchedule::deadline($record);
+        }
+
+        return json(['data' => $data])->setHeader('Cache-Control', 'no-store');
+    }
+
+    public function cancelDeletion(Request $request): Response
+    {
+        $input = $request->validate(['cancellation_token' => ['required', 'string', 'size:64']], $request->post()->all());
+        DeletionSchedule::cancel($input->cancellation_token);
+
+        return json(['data' => ['status' => 'cancelled']])->setHeader('Cache-Control', 'no-store');
+    }
+
+    public function staffCancelDeletion(CancelDeletionRequest $request, string $privacyRequest): Response
+    {
+        abort_unless(preg_match('/^[1-9][0-9]{0,14}$/D', $privacyRequest), 404);
+        abort_if($request->getQueryParams()->count() > 0, 422, 'Send confirmation fields in the request body.');
+        DeletionSchedule::staffCancel(Context::from($request), (int) $privacyRequest, $request->validated()->toArray());
+
+        return json(['data' => ['status' => 'cancelled']])->setHeader('Cache-Control', 'no-store');
     }
 
     public function staffDeletion(AccountDeletionRequest $request, string $user): Response

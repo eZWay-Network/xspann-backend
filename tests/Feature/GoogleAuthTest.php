@@ -62,6 +62,19 @@ class GoogleAuthTest extends TestCase
         ], $key, 'RS256', ['kid' => $keyId]);
     }
 
+    public function testOnlyFreshLinkedGoogleCredentialsCanCancelScheduledDeletion(): void
+    {
+        $user = $this->makeUser();
+        AuthIdentity::create(['user_id' => $user->id, 'provider' => 'google', 'provider_id' => '123456789']);
+        $token = \App\Services\AccountSecurity::issue($user->id, 'email_deletion', 3600);
+        $this->postJson('/api/v1/account/deletion-confirmations', ['token' => $token])->assertAccepted();
+        $this->postJson('/api/v1/auth/social/google', ['token' => $this->tokenFor(['iat' => time() - 360])])->assertForbidden();
+        $proof = $this->postJson('/api/v1/auth/social/google', ['token' => $this->tokenFor()])->assertOk()
+            ->assertJsonPath('data.deletion_pending', true)->assertJsonPath('data.token', null)->json('data.cancellation_token');
+        $this->postJson('/api/v1/account/deletion-cancellations', ['cancellation_token' => $proof])->assertOk();
+        $this->assertSame('active', $user->refresh()->status);
+    }
+
     public function testGoogleCredentialsCannotGrantStaffBrowserAccess(): void
     {
         $this->app->mergeConfig(['app' => ['url' => 'http://localhost']]);

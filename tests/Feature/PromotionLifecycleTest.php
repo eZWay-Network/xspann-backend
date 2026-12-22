@@ -50,7 +50,7 @@ class PromotionLifecycleTest extends TestCase
         $this->assertSame($boost->id, $export['promotions']['boosts'][0]['id']);
         $this->assertCount(3, $export['promotions']['ledger']);
         $proof = $this->postJson('/api/v1/auth/reauthenticate', ['purpose' => 'delete_account', 'password' => 'password123'])->assertOk()->json('data.proof');
-        $this->postJson('/api/v1/me/deletion-requests', ['proof' => $proof])->assertAccepted();
+        $this->postJson('/api/v1/me/deletion-requests', ['timing' => 'immediate', 'proof' => $proof])->assertAccepted();
         $this->flushHeaders()->getJson('/api/v1/promotions/placements?surface=discover_promoted_videos&platform=web')->assertOk()->assertJsonPath('data', []);
         $deletion = query('privacy_requests')->where('kind', 'deletion')->first();
         (new ProcessPrivacyRequest($deletion->id))->handle();

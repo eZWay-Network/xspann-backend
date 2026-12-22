@@ -37,7 +37,7 @@ class SendDeletionConfirmation implements JobInterface
                 (new SendAccountEmail(
                     $user->id,
                     'Confirm your XPN Social account deletion',
-                    "Only if you requested deletion, open <a href=\"$url\">this confirmation link</a> within one hour. You will confirm deletion on that page. Otherwise ignore this email. <br><small>$url</small>",
+                    "Only if you requested deletion, open <a href=\"$url\">this confirmation link</a> within one hour. Confirmation signs you out and schedules permanent deletion in 30 days. To cancel before the deadline, sign in to the XPN Social app and choose Cancel deletion. If you did not make this request, ignore this email. <br><small>$url</small>",
                     'deletion'
                 ))->handle();
             } catch (\Throwable $exception) {

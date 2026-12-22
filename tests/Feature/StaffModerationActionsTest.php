@@ -78,12 +78,35 @@ class StaffModerationActionsTest extends TestCase
         $this->postJson($endpoint, ['password' => 'incorrect'] + $input, $headers)->assertStatus(422);
         $this->postJson($endpoint, ['target_version' => 1] + $input, $headers)->assertStatus(409);
         $this->assertDatabaseCount('privacy_requests', 0);
-        $this->postJson($endpoint, $input, $headers)->assertAccepted()->assertJsonPath('data.status', 'pending');
+        $this->postJson($endpoint, $input, $headers)->assertAccepted()->assertJsonPath('data.status', 'scheduled');
         $this->postJson($endpoint, $input, $headers)->assertStatus(409);
         $this->assertSame('deleting', $owner->refresh()->status);
         $this->assertDatabaseCount('privacy_requests', 1);
         $this->assertDatabaseHas('audit_events', ['action' => 'privacy.deletion.requested', 'actor_type' => 'staff',
             'actor_id' => $admin->id, 'affected_user_id' => $owner->id]);
+        $id = query('privacy_requests')->value('id');
+        $cancel = "/api/v1/staff/privacy/$id/cancellations";
+        $body = ['password' => 'password123', 'reason' => 'Verified owner request'];
+        $this->postJson($cancel, $body)->assertStatus(419);
+        $this->postJson($cancel, ['password' => 'wrong'] + $body, $headers)->assertStatus(422);
+        $this->postJson($cancel, $body, $headers)->assertOk()->assertJsonPath('data.status', 'cancelled');
+        $this->assertSame('deleted', $owner->refresh()->status);
+        $this->assertDatabaseHas('audit_events', ['action' => 'privacy.deletion.cancelled', 'actor_type' => 'staff']);
+    }
+
+    public function testExplicitImmediateStaffDeletionHasNoCancellationPath(): void
+    {
+        $owner = $this->makeUser('owner');
+        $this->browserLogin($this->makeUser('admin'));
+        $headers = ['X-CSRF-TOKEN' => session('csrf_token')];
+        $input = ['username' => $owner->username, 'target_version' => $owner->moderation_version, 'timing' => 'immediate',
+            'reason' => 'Confirmed permanent closure', 'password' => 'password123'];
+        $this->postJson("/api/v1/staff/users/$owner->id/deletion-requests", $input, $headers)
+            ->assertAccepted()->assertJsonPath('data.status', 'pending');
+        $id = query('privacy_requests')->value('id');
+        $this->postJson("/api/v1/staff/privacy/$id/cancellations",
+            ['reason' => 'Invalid recovery attempt', 'password' => 'password123'], $headers)->assertStatus(409);
+        $this->assertSame('deleting', $owner->refresh()->status);
     }
 
     public function testSuspensionRevokesAllAccessAndExpiryCannotLiftABan(): void

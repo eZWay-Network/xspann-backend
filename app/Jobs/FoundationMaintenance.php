@@ -19,6 +19,7 @@ class FoundationMaintenance implements JobInterface
 
     private function maintain(): void
     {
+        \App\Services\DeletionSchedule::maintain();
         \App\Services\CommunicationPrivacy::maintain();
 
         DB::table('account_action_tokens')->where('expires_at', '<=', now()->toDateTimeString())->delete();
@@ -45,7 +46,7 @@ class FoundationMaintenance implements JobInterface
         }
 
         DB::transaction(function (): void {
-            DB::table('privacy_requests')->whereIn('status', ['completed', 'expired'])
+            DB::table('privacy_requests')->whereIn('status', ['completed', 'expired', 'cancelled'])
                 ->where('updated_at', '<', now()->subDays(config('policies.completed_privacy_retention_days', 30))->toDateTimeString())->delete();
 
             DB::table('audit_events')->where('created_at', '<', now()->subDays(config('policies.audit_retention_days', 365))->toDateTimeString())->delete();

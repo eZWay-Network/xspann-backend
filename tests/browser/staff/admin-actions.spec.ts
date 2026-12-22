@@ -29,7 +29,7 @@ async function login(page: Page, role = "admin") {
     .fill("StaffFixturePassword123!");
   await page.getByRole("button", { name: "Continue securely" }).click();
   await expect(
-    page.getByRole("heading", { name: "Dashboard", exact: true }),
+    page.getByRole("heading", { name: /^(Moderation )?Dashboard$/ }),
   ).toBeVisible();
   await expect(page.getByLabel(/authenticator/i)).toHaveCount(0);
 }
@@ -187,4 +187,58 @@ test("senior moderator resolves an independent appeal", async ({ page }) => {
   await expect(page.getByText("overturned", { exact: true })).toBeVisible();
   await page.goto(`/content/videos/${record.video}`);
   await expect(page.getByText("Clear", { exact: true })).toBeVisible();
+});
+
+test("schedule deletion and cancel with a verified staff request", async ({
+  page,
+}) => {
+  const record = seed();
+  await login(page);
+  await page.goto(`/users/${record.user}`);
+  await page
+    .getByRole("button", { name: "Delete account", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("radio", { name: /In 30 days/ })).toBeChecked();
+  const username = (await dialog.getByRole("heading").innerText()).match(
+    /@(\w+)/,
+  )![1]!;
+  await dialog
+    .getByLabel("Reason for deletion")
+    .fill("Owner requested account closure.");
+  await dialog.getByLabel(/Type .* to confirm/).fill(username);
+  await dialog
+    .getByLabel("Your staff password")
+    .fill("StaffFixturePassword123!");
+  await dialog.getByRole("button", { name: "Schedule deletion" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Permanent deletion" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Cancel deletion", exact: true })
+    .click();
+  await dialog
+    .getByLabel("Reason for cancellation")
+    .fill("Verified owner recovery request.");
+  await dialog
+    .getByLabel("Your staff password")
+    .fill("StaffFixturePassword123!");
+  await dialog.getByRole("button", { name: "Confirm cancellation" }).click();
+  await expect(
+    page.getByText(/Deletion cancelled. Existing restrictions/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Cancel deletion", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "Account deletions" }).click();
+  await page
+    .getByRole("link", { name: /Cancelled/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/status=cancelled/);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  ).toBe(true);
 });

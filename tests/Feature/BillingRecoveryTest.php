@@ -147,6 +147,48 @@ class BillingRecoveryTest extends TestCase
         $this->postJson('/api/v1/billing/portal', ['customer_id' => 'cus_foreign'])->assertStatus(422);
     }
 
+    public function testCancellationBeforeFirstWorkerStillStopsAutomaticRenewal(): void
+    {
+        $owner = $this->makeUser();
+        $this->makeArtist($owner);
+        $this->asUser($owner);
+        $attempt = $this->checkout();
+        $this->event('invoice.paid', $this->stripe->complete($attempt->session_id));
+        $proof = $this->postJson('/api/v1/auth/reauthenticate', ['purpose' => 'delete_account', 'password' => 'password123'])->assertOk()->json('data.proof');
+        $this->postJson('/api/v1/me/deletion-requests', ['proof' => $proof])->assertAccepted();
+        $challenge = $this->flushHeaders()->postJson('/api/v1/auth/login', ['email' => $owner->email, 'password' => 'password123'])->assertOk();
+        $this->postJson('/api/v1/account/deletion-cancellations', ['cancellation_token' => $challenge->json('data.cancellation_token')])->assertOk();
+        query('billing_checkouts')->where('id', $attempt->id)->update(['updated_at' => Billing::timestamp(time() - 360)]);
+        (new BillingMaintenance())->handle();
+        $subscription = query('billing_subscriptions')->first();
+        $this->assertTrue((bool) $subscription->cancel_at_period_end);
+        $this->assertSame(null, $subscription->renewal_operation);
+        $this->assertTrue((bool) Billing::access($owner->id));
+    }
+
+    public function testGraceStopsRenewalAndRestoresOnlyUnexpiredPaidTime(): void
+    {
+        $owner = $this->makeUser();
+        $this->makeArtist($owner);
+        $this->asUser($owner);
+        $attempt = $this->checkout();
+        $this->event('invoice.paid', $this->stripe->complete($attempt->session_id));
+        $access = Billing::access($owner->id);
+        $proof = $this->postJson('/api/v1/auth/reauthenticate', ['purpose' => 'delete_account', 'password' => 'password123'])->assertOk()->json('data.proof');
+        $this->postJson('/api/v1/me/deletion-requests', ['proof' => $proof])->assertAccepted();
+        $record = query('privacy_requests')->where('kind', 'deletion')->first();
+        (new ProcessPrivacyRequest($record->id))->handle();
+        $this->assertSame(null, Billing::access($owner->id));
+        $subscription = query('billing_subscriptions')->first();
+        $this->assertTrue((bool) $subscription->cancel_at_period_end);
+        $this->assertSame('active', $this->stripe->objects['/subscriptions/' . $subscription->subscription_id]['status']);
+        $challenge = $this->flushHeaders()->postJson('/api/v1/auth/login', ['email' => $owner->email, 'password' => 'password123'])->assertOk();
+        $this->postJson('/api/v1/account/deletion-cancellations', ['cancellation_token' => $challenge->json('data.cancellation_token')])->assertOk();
+        (new ProcessPrivacyRequest($record->id))->handle();
+        $this->assertSame($access->ends_at, Billing::access($owner->id)->ends_at);
+        $this->assertTrue((bool) query('billing_subscriptions')->value('cancel_at_period_end'));
+    }
+
     public function testDeletionStopsRenewalBeforeRemovingIdentityAndRetentionPurgesExpiredFinancialReferences(): void
     {
         $owner = $this->makeUser();
@@ -156,7 +198,7 @@ class BillingRecoveryTest extends TestCase
         $invoice = $this->stripe->complete($attempt->session_id);
         $this->event('invoice.paid', $invoice);
         $proof = $this->postJson('/api/v1/auth/reauthenticate', ['purpose' => 'delete_account', 'password' => 'password123'])->assertOk()->json('data.proof');
-        $this->postJson('/api/v1/me/deletion-requests', ['proof' => $proof])->assertStatus(202);
+        $this->postJson('/api/v1/me/deletion-requests', ['timing' => 'immediate', 'proof' => $proof])->assertStatus(202);
         $this->assertSame(null, Billing::access($owner->id));
         $record = query('privacy_requests')->where('kind', 'deletion')->first();
         (new ProcessPrivacyRequest($record->id))->handle();

@@ -139,6 +139,20 @@ class SubscriptionActions
             409,
             'Subscription ownership mismatch.'
         );
+        $schedule = DB::table('privacy_requests')->where('active_key', 'deletion:' . $subscription->user_id)
+            ->where('status', 'scheduled')->first();
+        if ($schedule && !in_array($remote['status'] ?? '', ['canceled', 'incomplete_expired'], true)) {
+            if (empty($remote['cancel_at_period_end'])) {
+                $remote = $this->provider->setRenewal($subscription->subscription_id, true, "xpn-grace-$schedule->id-$subscription->id");
+            }
+            abort_unless(($remote['id'] ?? null) === $subscription->subscription_id && ($remote['cancel_at_period_end'] ?? null) === true,
+                503, 'Waiting for renewal cancellation.');
+            DB::table('billing_subscriptions')->where('id', $subscription->id)->update([
+                'cancel_at_period_end' => true, 'renewal_operation' => null, 'renewal_target' => null,
+                'renewal_started_at' => null, 'updated_at' => Billing::timestamp(),
+            ]);
+            return;
+        }
         if (!in_array($remote['status'] ?? '', ['canceled', 'incomplete_expired'], true)) {
             $remote = $this->provider->request('DELETE', '/subscriptions/' . $subscription->subscription_id, [], 'xpn-delete-sub-' . $subscription->id);
         }
@@ -161,9 +175,23 @@ class SubscriptionActions
         ]);
     }
 
+    public function pauseForDeletion(object $record): void
+    {
+        $this->closeBilling((int) $record->user_id, (int) $record->id);
+    }
+
     public function deleteAccount(int $userId): void
     {
-        Billing::locked($userId, function () use ($userId): void {
+        $this->closeBilling($userId, null);
+    }
+
+    private function closeBilling(int $userId, ?int $scheduleId): void
+    {
+        Billing::locked($userId, function () use ($userId, $scheduleId): void {
+            if ($scheduleId !== null && !DB::table('privacy_requests')->where('id', $scheduleId)
+                ->where('status', 'scheduled')->where('user_id', $userId)->exists()) {
+                return;
+            }
             $customers = DB::table('billing_customers')->where('user_id', $userId)->whereNull('deleted_at')->get();
             foreach ($customers as $customer) {
                 abort_unless(
@@ -207,6 +235,9 @@ class SubscriptionActions
                 }
                 foreach (DB::table('billing_subscriptions')->where('customer_id', $customer->id)->get() as $subscription) {
                     $this->stopForDeletion($subscription);
+                }
+                if ($scheduleId !== null) {
+                    continue;
                 }
                 if ($customer->customer_id) {
                     $remote = $this->provider->request('GET', '/customers/' . $customer->customer_id);

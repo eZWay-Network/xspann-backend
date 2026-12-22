@@ -128,7 +128,7 @@ class ArtistLifecycleTest extends TestCase
         $this->assertCount(1, $data['artist']['daily_statistics']);
 
         $proof = $this->postJson('/api/v1/auth/reauthenticate', ['purpose' => 'delete_account', 'password' => 'password123'])->assertOk()->json('data.proof');
-        $this->postJson('/api/v1/me/deletion-requests', ['proof' => $proof])->assertStatus(202);
+        $this->postJson('/api/v1/me/deletion-requests', ['timing' => 'immediate', 'proof' => $proof])->assertStatus(202);
         $this->flushHeaders()->getJson("/api/v1/artists/$artist->id")->assertStatus(404);
         $deletion = query('privacy_requests')->where('kind', 'deletion')->first();
         (new ProcessPrivacyRequest($deletion->id))->handle();
@@ -183,7 +183,7 @@ class ArtistLifecycleTest extends TestCase
             $this->asUser($owner);
             $proof = $this->postJson('/api/v1/auth/reauthenticate', ['purpose' => 'delete_account', 'password' => 'password123'])
                 ->assertOk()->json('data.proof');
-            $this->postJson('/api/v1/me/deletion-requests', ['proof' => $proof])->assertStatus(202);
+            $this->postJson('/api/v1/me/deletion-requests', ['timing' => 'immediate', 'proof' => $proof])->assertStatus(202);
             $record = query('privacy_requests')->where('kind', 'deletion')->first();
             file_put_contents($this->storagePath . '/fail-delete', '1');
             $this->assertThrows(\RuntimeException::class, fn() => (new ProcessPrivacyRequest($record->id))->handle());

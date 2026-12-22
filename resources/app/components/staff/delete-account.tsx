@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { router } from "@inertiajs/react";
-import { Trash2 } from "lucide-react";
+import { Trash2, Undo2 } from "lucide-react";
 import { ReasonField } from "@/components/staff/review-forms";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,13 @@ export type DeletionTarget = {
   target_version: number;
 };
 
-export function DeleteAccount({ target }: { target: DeletionTarget }) {
+export function DeleteAccount({
+  target,
+}: {
+  target: DeletionTarget | { url: string; request: string };
+}) {
+  const cancelling = "request" in target;
+  const [immediate, setImmediate] = useState(false);
   const { csrf_token } = useApp();
   const [open, setOpen] = useState(false);
   const [username, setUsername] = useState("");
@@ -32,6 +38,7 @@ export function DeleteAccount({ target }: { target: DeletionTarget }) {
 
   function close() {
     setOpen(false);
+    setImmediate(false);
     setUsername("");
     setReason("");
     setError("");
@@ -39,13 +46,16 @@ export function DeleteAccount({ target }: { target: DeletionTarget }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || username !== target.username) return;
+    if (busy || (!cancelling && username !== target.username)) return;
     const password = event.currentTarget.elements.namedItem(
       "password",
     ) as HTMLInputElement;
     const body = JSON.stringify({
-      username,
-      target_version: target.target_version,
+      ...(!cancelling && {
+        username,
+        target_version: target.target_version,
+        timing: immediate ? "immediate" : "scheduled",
+      }),
       reason: reason.trim(),
       password: password.value,
     });
@@ -65,6 +75,12 @@ export function DeleteAccount({ target }: { target: DeletionTarget }) {
         body,
       });
       const result = await response.json();
+      if (cancelling && response.ok && result.data?.status === "cancelled") {
+        close();
+        toast.success("Deletion cancelled", "The owner can sign in again.");
+        router.reload();
+        return;
+      }
       const url = result.data?.request_url;
       if (response.status === 202 && url) {
         close();
@@ -99,40 +115,90 @@ export function DeleteAccount({ target }: { target: DeletionTarget }) {
         render={
           <Button
             variant="secondary"
-            className="text-destructive hover:bg-destructive-soft"
+            className={
+              cancelling ? "" : "text-destructive hover:bg-destructive-soft"
+            }
           />
         }
       >
-        <Trash2 /> Delete account
+        {cancelling ? (
+          <>
+            <Undo2 /> Cancel deletion
+          </>
+        ) : (
+          <>
+            <Trash2 /> Delete account
+          </>
+        )}
       </DialogTrigger>
       <DialogContent>
-        <DialogTitle>Permanently delete @{target.username}?</DialogTitle>
+        <DialogTitle>
+          {cancelling
+            ? "Cancel scheduled deletion?"
+            : `Delete @${target.username}?`}
+        </DialogTitle>
         <DialogDescription className="mt-2">
-          This immediately signs the user out on all devices and hides their
-          profile. Background cleanup removes personal data and media and
-          cancels subscriptions. Report evidence and audit records follow the
-          retention policy.
+          {cancelling
+            ? `${target.request}. Confirm the owner’s request before restoring access. Existing restrictions remain in place.`
+            : "The user will be signed out everywhere. Their profile will be hidden and subscription renewal will stop."}
         </DialogDescription>
         <form className="mt-5 space-y-4" onSubmit={submit}>
-          <Alert>
-            This cannot be undone. For a reversible restriction, use moderation.
-          </Alert>
+          {cancelling ? (
+            <Alert variant="info">
+              Renewal and staff access will stay off. This action is recorded in
+              the audit log.
+            </Alert>
+          ) : (
+            <fieldset className="space-y-2">
+              <legend className="mb-2 text-sm font-medium">
+                When should we delete the account?
+              </legend>
+              {[false, true].map((now) => (
+                <label
+                  key={String(now)}
+                  className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 has-checked:border-primary has-checked:bg-accent"
+                >
+                  <input
+                    className="mt-1 accent-primary"
+                    type="radio"
+                    name="timing"
+                    checked={immediate === now}
+                    onChange={() => setImmediate(now)}
+                  />
+                  <span className="text-sm">
+                    <strong className="block font-medium">
+                      {now ? "Immediately" : "In 30 days"}
+                    </strong>
+                    <span className="text-description">
+                      {now
+                        ? "Permanent cleanup starts now. This cannot be undone."
+                        : "The owner or an authorized admin can cancel before the deadline."}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <ReasonField
-            label="Reason for deletion"
+            label={
+              cancelling ? "Reason for cancellation" : "Reason for deletion"
+            }
             value={reason}
             onChange={setReason}
             maxLength={500}
           />
-          <Field label={`Type ${target.username} to confirm`}>
-            <Input
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              required
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-            />
-          </Field>
+          {!cancelling && (
+            <Field label={`Type ${target.username} to confirm`}>
+              <Input
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                required
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+            </Field>
+          )}
           <Field label="Your staff password" name="password">
             <Input
               name="password"
@@ -150,17 +216,22 @@ export function DeleteAccount({ target }: { target: DeletionTarget }) {
               disabled={busy}
               onClick={close}
             >
-              Cancel
+              Go back
             </Button>
             <Button
               type="submit"
-              variant="danger"
+              variant={cancelling ? "primary" : "danger"}
               loading={busy}
               disabled={
-                username !== target.username || reason.trim().length < 5
+                (!cancelling && username !== target.username) ||
+                reason.trim().length < 5
               }
             >
-              Delete permanently
+              {cancelling
+                ? "Confirm cancellation"
+                : immediate
+                  ? "Delete permanently"
+                  : "Schedule deletion"}
             </Button>
           </div>
         </form>
