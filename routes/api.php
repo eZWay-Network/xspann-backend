@@ -162,6 +162,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/me/videos/{video}/preview/{asset}', [ReleaseController::class, 'preview']);
 
         Route::get('/me/artist', [ArtistController::class, 'mine']);
+        Route::post('/me/artist', [ArtistController::class, 'create'])->middleware('throttle:30');
         Route::put('/me/artist', [ArtistController::class, 'save'])->middleware('throttle:30');
         Route::put('/me/artist/links', [ArtistController::class, 'links'])->middleware('throttle:30');
         Route::get('/me/artist/analytics', [ArtistController::class, 'analytics']);

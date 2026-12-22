@@ -8,8 +8,13 @@ class PutArtistLinksRequest extends ArtistWriteRequest
 {
     public function rules(): array
     {
+        return self::linkRules();
+    }
+
+    public static function linkRules(bool $optional = false): array
+    {
         return [
-            'links' => ['present', 'array', 'max:5'],
+            'links' => [$optional ? 'sometimes' : 'present', 'array', 'max:5'],
             'links.*.label' => ['required', 'string', 'max:120'],
             'links.*.type' => ['required', 'string', ['in' => config('artists.link_types')]],
             'links.*.url' => ['required', 'string', 'url', 'max:2048'],
@@ -19,8 +24,12 @@ class PutArtistLinksRequest extends ArtistWriteRequest
     public function passedValidation(): void
     {
         parent::passedValidation();
+        self::validateLinks($this->input('links'));
+    }
 
-        foreach ($this->input('links') as $index => $link) {
+    public static function validateLinks(array $links): void
+    {
+        foreach ($links as $index => $link) {
             $parts = parse_url($link['url']);
 
             if (array_diff(array_keys($link), ['label', 'type', 'url']) || trim($link['label']) === ''

@@ -20,15 +20,17 @@ class Artists
         return Artist::where('user_id', $user->id)->firstOrFail();
     }
 
-    public function save(User $owner, array $input): Artist
+    public function save(User $owner, array $input, bool $createOnly = false): Artist
     {
         $oldImage = null;
 
         try {
-            $artist = PendingUploads::attach($owner->id, function () use ($owner, $input, &$oldImage): Artist {
+            $artist = PendingUploads::attach($owner->id, function () use ($owner, $input, $createOnly, &$oldImage): Artist {
                 $owner = User::findOrFail($owner->id);
                 $this->eligible($owner);
                 $artist = Artist::where('user_id', $owner->id)->first();
+                // Check under the same owner lock as profile updates and media attachment.
+                abort_if($createOnly && $artist !== null, 409, 'An artist profile already exists for this account.');
                 $oldImage = $artist?->image;
 
                 $slugTaken = Artist::where('slug', $input['slug'])
@@ -55,7 +57,7 @@ class Artists
                     }
                 }
 
-                $attributes = array_diff_key($input, ['genre_ids' => true]);
+                $attributes = array_diff_key($input, ['genre_ids' => true, 'links' => true]);
                 $attributes['stage_name'] = trim($attributes['stage_name']);
 
                 if ($artist) {
@@ -72,6 +74,10 @@ class Artists
                         'user_id' => $owner->id,
                         'data_since' => now(),
                     ]);
+                }
+
+                if ($createOnly && !empty($input['links'])) {
+                    $this->writeLinks($artist, $input['links']);
                 }
 
                 if (array_key_exists('genre_ids', $input)) {
@@ -104,24 +110,28 @@ class Artists
         return DB::transaction(function () use ($owner, $links): Artist {
             $artist = $this->lock($owner);
 
-            if (count($links) > $this->capabilities->forUser($owner->id)['links']) {
-                $this->capabilities->deny('links');
-            }
-
-            $artist->links()->delete();
-
-            foreach ($links as $position => $link) {
-                ArtistLink::create([
-                    'artist_id' => $artist->id,
-                    'label' => trim($link['label']),
-                    'type' => $link['type'],
-                    'url' => $link['url'],
-                    'position' => $position,
-                ]);
-            }
+            $this->writeLinks($artist, $links);
 
             return $artist;
         });
+    }
+
+    private function writeLinks(Artist $artist, array $links): void
+    {
+        if (count($links) > $this->capabilities->forUser($artist->user_id)['links']) {
+            $this->capabilities->deny('links');
+        }
+
+        $artist->links()->delete();
+        foreach ($links as $position => $link) {
+            ArtistLink::create([
+                'artist_id' => $artist->id,
+                'label' => trim($link['label']),
+                'type' => $link['type'],
+                'url' => $link['url'],
+                'position' => $position,
+            ]);
+        }
     }
 
     /** Caller owns the transaction. A write first also serializes SQLite writers. */

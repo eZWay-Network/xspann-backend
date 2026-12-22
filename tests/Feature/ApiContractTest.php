@@ -84,6 +84,7 @@ class ApiContractTest extends TestCase
         'DELETE /api/v1/artists/{artist}/follow',
         'POST /api/v1/uploads/artist-image',
         'GET /api/v1/me/artist',
+        'POST /api/v1/me/artist',
         'PUT /api/v1/me/artist',
         'PUT /api/v1/me/artist/links',
         'GET /api/v1/me/artist/playlists',

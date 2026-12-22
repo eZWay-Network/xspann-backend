@@ -45,6 +45,7 @@ class AnnouncementApiTest extends TestCase
         $this->postJson('/api/v1/me/artist/announcements', ['title' => 'Hello', 'body' => 'World', 'video_id' => $foreign->id])->assertStatus(422);
         $this->postJson('/api/v1/me/artist/announcements', ['title' => 'Hello', 'body' => 'World', 'user_id' => $other->id])->assertStatus(422);
         $this->postJson('/api/v1/me/artist/announcements', ['title' => 'Hello', 'body' => 'World'])->assertCreated();
+        $this->getJson('/api/v1/me/artist')->assertOk()->assertJsonPath('data.has_announcements', true);
         $id = query('announcements')->first()->id;
         $this->patchJson("/api/v1/me/artist/announcements/$id", ['version' => 1, 'body' => 'Updated'])->assertOk()->assertJsonPath('data.version', 2);
         $this->patchJson("/api/v1/me/artist/announcements/$id", ['version' => 1, 'body' => 'Stale'])->assertStatus(409);

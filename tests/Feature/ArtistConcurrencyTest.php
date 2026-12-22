@@ -126,6 +126,17 @@ class ArtistConcurrencyTest extends TestCase
         $this->assertCount(2, $stored);
     }
 
+    public function testConcurrentProfileCreationNeverUpdatesTheWinningProfile(): void
+    {
+        $token = $this->token($this->makeUser());
+        $profiles = [['stage_name' => 'One', 'slug' => 'one'], ['stage_name' => 'Two', 'slug' => 'two']];
+        $results = $this->contend('POST', '/me/artist', $profiles, [$token, $token]);
+        $statuses = array_column($results, 'status');
+        sort($statuses);
+        $this->assertSame([201, 409], $statuses, json_encode($results));
+        $this->assertDatabaseCount('artists', 1);
+    }
+
     public function testConcurrentSlugsAndEnrollmentRespectUniqueConstraints(): void
     {
         $alice = $this->makeUser();

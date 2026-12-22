@@ -3,10 +3,11 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Artists\{PutArtistLinksRequest, PutArtistRequest};
+use App\Http\Requests\Artists\{CreateArtistRequest, PutArtistLinksRequest, PutArtistRequest};
 use App\Http\Resources\{ArtistPlaylistResource, ArtistResource, UserResource, VideoResource};
 use App\Models\{Artist, ArtistGenre, ArtistPlaylist, Follow, User, Video};
 use App\Services\{ArtistCapabilities, Artists, ArtistStatistics, SocialNotifications};
+use Spark\Facades\DB;
 use Spark\Http\{Request, Response};
 use Spark\Http\Resources\JsonResource;
 
@@ -153,6 +154,13 @@ class ArtistController extends Controller
         return $this->ownerResource($request, Artists::owned($request->user()));
     }
 
+    public function create(CreateArtistRequest $request, Artists $artists): Response
+    {
+        $artist = $artists->save($request->user(), $request->validated()->all(), createOnly: true);
+
+        return $this->ownerResource($request, $artist)->response(Response::STATUS_CREATED);
+    }
+
     public function save(PutArtistRequest $request, Artists $artists): Response
     {
         $artist = $artists->save($request->user(), $request->validated()->all());
@@ -177,7 +185,10 @@ class ArtistController extends Controller
 
     private function ownerResource(Request $request, Artist $artist): ArtistResource
     {
-        $artist = Artist::withApiData($request->user())->findOrFail($artist->id);
+        $artist = Artist::withApiData($request->user())->selectSub(
+            DB::table('announcements')->select('id')->whereColumn('artist_id', 'artists.id')->limit(1),
+            'announcement_id'
+        )->findOrFail($artist->id);
         $artist->owner_view = true;
 
         return ArtistResource::make($artist);

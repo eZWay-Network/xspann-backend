@@ -46,6 +46,7 @@ class ArtistResource extends JsonResource
                 'image' => $this->image,
                 'featured_video_id' => $this->featured_video_id,
                 'moderation_status' => $this->moderation_status,
+                'has_announcements' => $this->announcement_id !== null,
                 'capabilities' => $capabilities,
                 'data_since' => $this->data_since,
             ] : []),

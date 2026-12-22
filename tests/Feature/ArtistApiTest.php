@@ -10,6 +10,32 @@ class ArtistApiTest extends TestCase
 {
     use ArtistFixtures;
 
+    public function testCreateOnlyEnrollmentPreservesExistingAccessAndNeverOverwritesAnArtist(): void
+    {
+        $path = '/api/v1/me/artist';
+        $owner = $this->makeUser();
+        $profile = ['stage_name' => 'River', 'slug' => 'river', 'genre_ids' => [1]];
+        $link = ['type' => 'social', 'label' => 'Music', 'url' => 'https://example.com/music'];
+        $this->postJson($path, $profile)->assertStatus(401);
+        $this->asUser($owner)->postJson($path, $profile + ['plan' => 'artist_pro'])->assertStatus(422);
+        $this->postJson($path, $profile + ['links' => [[...$link, 'url' => 'http://example.com']]])->assertStatus(422);
+        $this->postJson($path, $profile + ['links' => [$link, $link]])->assertStatus(403);
+        $this->assertDatabaseCount('artists', 0);
+        $this->postJson($path, $profile + ['links' => [$link]])->assertStatus(201)
+            ->assertJsonPath('data.has_announcements', false)
+            ->assertJsonPath('data.capabilities.plan', 'free')->assertJsonPath('data.links.0.url', $link['url']);
+        $this->postJson($path, ['stage_name' => 'Other', 'slug' => 'other'])->assertStatus(409);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.slug', 'river')->assertJsonCount(1, 'data.links');
+        $this->assertDatabaseCount('artists', 1);
+
+        foreach (['artist_starter', 'artist_pro'] as $index => $plan) {
+            $paid = $this->makeUser('paid' . $index);
+            $this->artistPlan($paid, $plan);
+            $this->asUser($paid)->postJson($path, ['stage_name' => 'Band', 'slug' => 'band-' . $index])
+                ->assertStatus(201)->assertJsonPath('data.capabilities.plan', $plan);
+        }
+    }
+
     public function testEnrollmentUpdatesGenresAndPublicProfileWithoutPrivateFields(): void
     {
         $owner = $this->makeUser();

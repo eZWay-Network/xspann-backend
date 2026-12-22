@@ -2,7 +2,7 @@
 
 namespace App\Http;
 
-use App\Http\Requests\Artists\{PutArtistLinksRequest, PutArtistRequest, PutPlaylistItemsRequest};
+use App\Http\Requests\Artists\{CreateArtistRequest, PutArtistLinksRequest, PutArtistRequest, PutPlaylistItemsRequest};
 use App\Http\Requests\Uploads\AvatarUploadRequest;
 
 /** Step 2 contracts consumed by the rendered and exported API reference. */
@@ -39,6 +39,7 @@ class ArtistApiReference
             'image' => null,
             'featured_video_id' => null,
             'moderation_status' => 'approved',
+            'has_announcements' => false,
             'capabilities' => ['plan' => 'free', ...config('artists.plans.free')],
             'data_since' => $date,
         ];
@@ -125,6 +126,10 @@ class ArtistApiReference
         $add('ArtistController@follow', 'Follow an artist', 'Idempotent alias of following the owner account; always 200. Cannot follow yourself. Uses the same follow row/notification as /users/{user}/follow. Does not enroll announcements.', $follow);
         $add('ArtistController@unfollow', 'Unfollow an artist', 'Idempotent account unfollow; does not grant or withdraw announcement consent.', ['following' => false, 'followers_count' => 0, 'following_count' => 0]);
         $add('ArtistController@mine', 'Your full artist profile', '404 before enrollment. Includes all saved links, image reference, featured_video_id and capabilities even after downgrade. Public resources apply current display limits.', $ownArtist, errors: $errors);
+        $add('ArtistController@create', 'Create your artist profile',
+            'Authenticated adult enrollment. Provide stage_name and a unique lowercase slug. Optional genres and HTTPS links are saved atomically within current limits. Access defaults to free without a paid period. Existing entitlements are preserved. No billing fields or checkout. Upload an artist image after creation. On conflict, reload GET /me/artist.',
+            $ownArtist, '201', CreateArtistRequest::class, ['stage_name' => 'Alex Band', 'slug' => 'alex-band', 'genre_ids' => [1]],
+            errors: $errors + ['409' => 'This account already has an artist profile.']);
         $add('ArtistController@save', 'Create or update your artist profile', 'Requires adult enrollment. One artist per owner; unique lowercase slug (3–80 characters, letters/digits separated by hyphens). stage_name and slug required on every PUT. Other omitted fields are preserved. genre_ids=[] clears genres; at most five unique taxonomy IDs. image=null restores the account-avatar fallback; otherwise use your managed artist-image upload reference. Pinning a new featured_video_id requires Starter/Pro and your own approved, published, public video. Clearing is always allowed. Server-owned/unknown fields are rejected. Returns 201 on creation, 200 on update.', $ownArtist, '201', PutArtistRequest::class, ['stage_name' => 'Alex Band', 'slug' => 'alex-band', 'genre_ids' => [1], 'listed' => true], errors: $errors);
         $add('ArtistController@links', 'Replace your artist links', 'Complete ordered replacement; links=[] clears. Free allows one, Starter/Pro five. label/type/HTTPS URL only; credentials, unsafe schemes and unknown fields rejected. Saved excess links survive downgrade but only the first permitted links display publicly. No URL fetch or verification is performed.', $ownArtist, '200', PutArtistLinksRequest::class, ['links' => $artist['links']], errors: $errors);
         $add('UploadController@artistImage', 'Upload an artist image', 'Requires an existing owned artist. Multipart file, maximum 5 MiB JPEG/PNG/WebP; decoded/re-encoded and resized to 512×512. Returns a managed reference for image in PUT /me/artist; upload alone does not change the profile. Abandoned/replaced images use existing cleanup.', ['upload_method' => 'multipart', 'storage_path' => 'public:artist-images/1/example.webp', 'image_url' => 'https://media.example.com/artist-images/1/example.webp'], '201', AvatarUploadRequest::class, ['file' => '@/path/to/image.webp'], errors: $errors);
