@@ -192,6 +192,8 @@ test("senior moderator resolves an independent appeal", async ({ page }) => {
 test("schedule deletion and cancel with a verified staff request", async ({
   page,
 }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   const record = seed();
   await login(page);
   await page.goto(`/users/${record.user}`);
@@ -214,6 +216,33 @@ test("schedule deletion and cancel with a verified staff request", async ({
   await expect(
     page.getByRole("heading", { name: "Permanent deletion" }),
   ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Cancel deletion" }),
+  ).toBeVisible();
+
+  // Simulate an API rolling out a new status before this tab's assets update.
+  await page.route(
+    page.url(),
+    async (route) => {
+      const response = await route.fetch();
+      const payload = await response.json();
+      payload.props.deletion_status = "awaiting_review";
+      await route.fulfill({ response, json: payload });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Refresh status" }).click();
+  await expect(
+    page.getByText(/This deletion status is unfamiliar/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Cancel deletion" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText("Request details", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Refresh status" }).click();
   await page
     .getByRole("button", { name: "Cancel deletion", exact: true })
     .click();
@@ -230,6 +259,7 @@ test("schedule deletion and cancel with a verified staff request", async ({
   await expect(
     page.getByRole("button", { name: "Cancel deletion", exact: true }),
   ).toHaveCount(0);
+  expect(errors).toEqual([]);
   await page.getByRole("link", { name: "Account deletions" }).click();
   await page
     .getByRole("link", { name: /Cancelled/ })

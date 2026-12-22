@@ -51,7 +51,7 @@ export default function Privacy(
     deadline: string | null;
     idempotency_key: string;
     list_url: string;
-    deletion_status: keyof typeof progress | null;
+    deletion_status: string | null;
   },
 ) {
   const form = useForm({ reason: "", idempotency_key: props.idempotency_key });
@@ -77,6 +77,9 @@ export default function Privacy(
   const status = props.deletion_status;
   if (!status) return <DetailScreen {...props}>{retry}</DetailScreen>;
 
+  // A newly deployed API can send a status an older admin tab hasn't seen.
+  const current = Object.entries(progress).find(([key]) => key === status)?.[1];
+
   return (
     <div className="space-y-5">
       <Link
@@ -94,7 +97,7 @@ export default function Privacy(
           </Button>
         )}
       </div>
-      {props.deadline ? (
+      {status === "scheduled" && props.deadline ? (
         <section className="surface flex flex-wrap items-center justify-between gap-4 p-5">
           <div className="space-y-1">
             <h2 className="text-sm font-medium text-muted-foreground">
@@ -127,8 +130,9 @@ export default function Privacy(
           )}
         </section>
       ) : (
-        <Alert variant={progress[status].variant}>
-          {progress[status].message}
+        <Alert variant={current?.variant ?? "info"}>
+          {current?.message ??
+            "This deletion status is unfamiliar. Refresh the page to check for updates."}
         </Alert>
       )}
       <RelatedLinks links={props.links ?? []} />
