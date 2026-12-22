@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'subscription_enabled' => filter_var(env('SUBSCRIPTION_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
     'environment' => env('BILLING_ENVIRONMENT', 'test'),
     // Backend benefits are implemented; the web integration and sales readiness review must finish first.
     'live_sales_enabled' => false,

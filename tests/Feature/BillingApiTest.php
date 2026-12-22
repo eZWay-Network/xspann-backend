@@ -16,6 +16,45 @@ class BillingApiTest extends TestCase
         $this->billingSetup();
     }
 
+    public function testPublicSwitchGatesSalesIndependentlyOfConfiguredPrices(): void
+    {
+        $this->getJson('/api/v1/policies')->assertOk()->assertJsonPath('data.subscription_enabled', true);
+        $this->getJson('/api/v1/plans')->assertOk()->assertJsonPath('data.offers.1.checkout_enabled', true);
+
+        $this->app->mergeConfig(['billing' => ['subscription_enabled' => false]]);
+        $this->getJson('/api/v1/policies')->assertOk()->assertJsonPath('data.subscription_enabled', false);
+        $catalog = $this->getJson('/api/v1/plans')->assertOk()->json('data');
+        $this->assertSame(['free'], array_column($catalog['offers'], 'code'));
+        $this->assertSame([], $catalog['disclosures']);
+        $this->assertFalse($catalog['live_sales_enabled']);
+
+        $owner = $this->makeUser();
+        $this->makeArtist($owner);
+        $this->asUser($owner);
+        $input = ['plan_code' => 'artist_pro', 'offer_version' => config('billing.offer_version')];
+        foreach (['checkout' => $input, 'subscription/change-plan' => $input, 'portal' => [], 'subscription/resume' => []] as $path => $payload) {
+            $this->postJson('/api/v1/billing/' . $path, $payload, ['Idempotency-Key' => 'disabled-sales'])->assertStatus(503);
+        }
+        $this->assertDatabaseCount('billing_checkouts', 0);
+        $this->getJson('/api/v1/me/entitlements')->assertOk()->assertJsonPath('data.capabilities.plan', 'free');
+    }
+
+    public function testDisablingSalesPreservesReconciliationAccessAndCancellation(): void
+    {
+        $owner = $this->makeUser();
+        $this->makeArtist($owner);
+        $this->asUser($owner);
+        $attempt = $this->checkout();
+        $invoice = $this->stripe->complete($attempt->session_id);
+
+        $this->app->mergeConfig(['billing' => ['subscription_enabled' => false]]);
+        $this->event('invoice.paid', $invoice);
+        $this->getJson('/api/v1/me/entitlements')->assertOk()->assertJsonPath('data.capabilities.plan', 'artist_pro');
+        $this->postJson('/api/v1/billing/subscription/cancel')->assertOk()->assertJsonPath('data.cancel_at_period_end', true);
+        $this->postJson('/api/v1/billing/subscription/resume')->assertStatus(503);
+        $this->getJson('/api/v1/me/subscription')->assertOk()->assertJsonPath('data.cancel_at_period_end', true);
+    }
+
     public function testCheckoutIsDurableIdempotentAndCannotChooseServerOwnedFields(): void
     {
         $owner = $this->makeUser();

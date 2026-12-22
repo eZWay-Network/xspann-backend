@@ -18,7 +18,8 @@ class FoundationApiReference
         $reason = ['reason' => ['required', 'string', 'min:3', 'max:2000']];
         $conflict = ['409' => 'Already reviewed, duplicate appeal, or stale version. Reload before retrying.'];
 
-        $add('AccountController@policies', 'Account safety', 'Read current policy versions', 'Public policy URLs and version identifiers; accept required versions during signup. Marketing is optional. The pilot minimum age is 18. Rights confirmation is a declaration, not copyright clearance.', [
+        $add('AccountController@policies', 'Account safety', 'Read current policy versions', 'Public policy URLs and version identifiers; accept required versions during signup. Only show subscription and payment interfaces when subscription_enabled is explicitly true. This flag does not grant capabilities or enable live sales. Marketing is optional. The pilot minimum age is 18. Rights confirmation is a declaration, not copyright clearance.', [
+            'subscription_enabled' => config('billing.subscription_enabled', false),
             'minimum_age' => config('policies.minimum_age'),
             'policies' => config('policies.documents'),
             'rights_version' => config('policies.rights_version'),

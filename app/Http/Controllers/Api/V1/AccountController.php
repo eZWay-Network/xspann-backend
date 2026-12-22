@@ -14,6 +14,7 @@ class AccountController extends Controller
     {
         return json([
             'data' => [
+                'subscription_enabled' => config('billing.subscription_enabled', false),
                 'minimum_age' => config('policies.minimum_age'),
                 'policies' => config('policies.documents'),
                 'rights_version' => config('policies.rights_version'),

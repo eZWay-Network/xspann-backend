@@ -59,6 +59,7 @@ class StaffSettingsExportTest extends TestCase
     public function testStaffPriceComparisonAndStripeGuideExposeOnlyPublicSetupInformation(): void
     {
         $this->app->mergeConfig(['billing' => [
+            'subscription_enabled' => true,
             'stripe_secret' => 'sk_test_private_fixture',
             'webhook_secrets' => ['whsec_private_fixture'],
             'portal_configuration' => 'bpc_private_fixture',

@@ -11,7 +11,7 @@ trait BillingFixtures
     protected function billingSetup(): void
     {
         $this->app->mergeConfig(['billing' => [
-            'environment' => 'test', 'stripe_account' => 'acct_xpn', 'webhook_secrets' => ['whsec_test'],
+            'subscription_enabled' => true, 'environment' => 'test', 'stripe_account' => 'acct_xpn', 'webhook_secrets' => ['whsec_test'],
             'return_url' => 'https://web.example/billing/success', 'cancel_url' => 'https://web.example/billing/cancel',
             'portal_return_url' => 'https://web.example/billing', 'portal_configuration' => 'bpc_xpn',
             'plans' => ['artist_starter' => ['price_id' => 'price_starter'], 'artist_pro' => ['price_id' => 'price_pro']],

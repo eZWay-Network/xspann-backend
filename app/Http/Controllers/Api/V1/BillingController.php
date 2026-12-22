@@ -17,6 +17,13 @@ class BillingController extends Controller
     public function plans(): Response
     {
         $plans = [['code' => 'free', 'name' => 'Free', 'amount' => 0, 'currency' => 'usd', 'interval' => null, 'limits' => config('artists.plans.free')]];
+        if (!config('billing.subscription_enabled')) {
+            return json(['data' => [
+                'offers' => $plans, 'environment' => config('billing.environment'),
+                'live_sales_enabled' => false, 'disclosures' => [],
+            ]]);
+        }
+
         foreach (config('billing.plans') as $code => $plan) {
             $plans[] = [
                 'code' => $code, 'name' => $plan['name'], 'amount' => $plan['amount'], 'currency' => 'usd', 'interval' => 'month',
@@ -53,6 +60,7 @@ class BillingController extends Controller
 
     public function checkout(Request $request, Checkouts $checkouts): Response
     {
+        $this->requireSubscriptions();
         $input = ReleaseController::input($request, [
             'plan_code' => ['required', 'string', ['in' => Offers::codes()]],
             'offer_version' => ['required', 'string', 'max:40'],
@@ -73,6 +81,7 @@ class BillingController extends Controller
 
     public function changePlan(ChangePlanRequest $request, PlanChanges $changes): Response
     {
+        $this->requireSubscriptions();
         return json(['data' => $changes->change($request->user('id'), $request->validated()->toArray(), $request->header('Idempotency-Key'))]);
     }
 
@@ -85,6 +94,7 @@ class BillingController extends Controller
 
     public function portal(Request $request, SubscriptionActions $actions): Response
     {
+        $this->requireSubscriptions();
         ReleaseController::input($request, []);
 
         return json(['data' => ['url' => $actions->portal($request->user('id'))]]);
@@ -99,6 +109,7 @@ class BillingController extends Controller
 
     public function resume(Request $request, SubscriptionActions $actions): Response
     {
+        $this->requireSubscriptions();
         ReleaseController::input($request, []);
 
         return json(['data' => $actions->renewal($request->user('id'), false)]);
@@ -110,6 +121,11 @@ class BillingController extends Controller
         $query = Billing::table('invoices')->whereIn('subscription_id', Billing::table('subscriptions')->select('id')->where('user_id', $request->user('id')));
 
         return BillingInvoiceResource::collection($query->orderByRaw('issued_at DESC, id DESC')->paginate((int) $input->get('limit', 20)));
+    }
+
+    private function requireSubscriptions(): void
+    {
+        abort_unless(config('billing.subscription_enabled'), 503, 'Subscriptions are currently unavailable.');
     }
 
     public function webhook(Request $request, Webhooks $webhooks): Response
